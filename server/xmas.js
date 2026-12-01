@@ -248,8 +248,13 @@ async function dayView(day, now = Date.now()) {
   day = requireDay(day);
   if (now < dayStart(day)) fail(404, "That day hasn't started yet.");
   const rec = (await store.read("xmas")).days[day];
-  const drawn = stateOf(day, rec, now) === "drawn";
-  return Object.assign({ day, id: drawId(day), seedHash: rec.seedHash, seed: drawn ? rec.seed : null }, prizeOf(day, rec), {
+  const state = stateOf(day, rec, now);
+  // The day's numbers: its frozen tickets once drawn, live ones before that
+  const all = rec.entries || (await liveStandings(day)).entries;
+  return Object.assign({ day, state, id: drawId(day), seedHash: rec.seedHash, seed: state === "drawn" ? rec.seed : null }, prizeOf(day, rec), {
+    entrants: all.length, tickets: total(all),
+    top: all.slice().sort((a, b) => b.tickets - a.tickets).slice(0, 10).map((e) => ({ name: mask(e.razed), tickets: e.tickets })),
+    winners: winnersOf(rec, false),
     entries: rec.entries ? rec.entries.map((e) => ({ name: mask(e.razed), tickets: e.tickets })) : null,
     draws: rec.draws.map((d) => ({ n: d.n, index: d.index, ticket: d.ticket, pool: d.pool, rerolled: !!d.rerolledAt })),
   });

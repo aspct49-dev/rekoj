@@ -12,7 +12,8 @@
   var $ = function (id) { return document.getElementById(id); };
   var num = function (n) { return R.money(n, 0); };
 
-  var state = { cal: null, me: null, opening: false, failed: false };
+  // view: the finished day being looked at ("2026-12-01"), or null for today
+  var state = { cal: null, me: null, opening: false, failed: false, view: null, dayData: null };
   // The gift box picture: stands in for the 3D box until it loads, and for prizes without a picture yet
   var GIFT = "/assets/xmas/giftbox-closed.webp", GIFT_OPEN = "/assets/xmas/giftbox-open.webp";
   var MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
@@ -34,6 +35,10 @@
   function renderPrize() {
     var c = state.cal, live = c.live, now = Date.now();
     var label = $("prizeLabel"), name = $("prizeName"), value = $("prizeValue"), tl = $("prizeTimerLabel");
+    var thirdLabel = $("statChance").previousElementSibling;
+    if (state.view) { renderPastPrize(); return; }
+    thirdLabel.textContent = "Your chance";
+    $("statTickets").previousElementSibling.textContent = "Tickets today";
     if (live) {
       var d = dayOf(live.day);
       label.textContent = "TODAY’S PRIZE · " + dayLabel(live.day);
@@ -72,6 +77,67 @@
     tick();
   }
 
+  /* ---------------- a finished day, chosen in the calendar ---------------- */
+
+  // The prize card for the day being looked at: its prize, numbers and winner
+  function renderPastPrize() {
+    var d = dayOf(state.view), v = state.dayData && state.dayData.day === state.view ? state.dayData : null;
+    var kept = v ? v.draws.filter(function (x) { return !x.rerolled; }) : [];
+    $("prizeLabel").textContent = dayLabel(d.day) + " · " + (d.state === "drawn" ? "DRAWN" : "CLOSED");
+    $("prizeName").textContent = d.prize;
+    $("prizeValue").textContent = dollars(d.value) + " value";
+    $("prizeTimerLabel").textContent = "WINNER";
+    $("prizeTimer").textContent = d.winners.length ? d.winners.map(function (w) { return w.name; }).join(", ") : "Drawing soon";
+    $("statEntrants").textContent = v ? num(v.entrants) : "…";
+    $("statTickets").textContent = v ? num(v.tickets) : "…";
+    $("statChance").previousElementSibling.textContent = "Winning ticket";
+    $("statTickets").previousElementSibling.textContent = "Tickets";
+    $("statChance").textContent = kept.length ? "#" + num(kept[0].ticket + 1) + " of " + num(kept[0].pool) : "–";
+    $("prizeLast").hidden = true;
+    var img = $("prizeImg"), src = d.image || GIFT;
+    if (img.getAttribute("src") !== src) img.setAttribute("src", src);
+  }
+
+  // The second card for that day: its top tickets, checking the draw, and the way back
+  function renderPastMine() {
+    var el = $("xmasMine"), d = dayOf(state.view), v = state.dayData && state.dayData.day === state.view ? state.dayData : null;
+    el.hidden = false;
+    var list = !v ? '<li class="xmas-top__empty">Loading…</li>'
+      : v.top.length ? v.top.map(function (e, i) {
+        return '<li><span class="xmas-top__place">' + (i + 1) + '</span><span class="xmas-top__name">' + esc(e.name) + '</span><span class="xmas-top__tickets"><b>' + num(e.tickets) + "</b> ticket" + (e.tickets === 1 ? "" : "s") + "</span></li>";
+      }).join("") : '<li class="xmas-top__empty">Nobody had tickets that day.</li>';
+    el.innerHTML = '<h2 class="xmas-card__title">Top tickets on ' + dayLabel(d.day) + "</h2>" +
+      '<ol class="xmas-top">' + list + "</ol>" +
+      '<div class="xmas-past__actions">' +
+        (d.state === "drawn" ? '<button class="btn xmas-btn xmas-btn--inline" type="button" data-day-details="' + d.day + '">CHECK THE DRAW</button>' : "") +
+        '<button class="btn btn--dark xmas-back" type="button" data-back>‹ BACK TO TODAY</button>' +
+      "</div>";
+  }
+
+  // Look at a day that has started (null, or today: back to today)
+  function selectDay(day, opts) {
+    opts = opts || {};
+    var d = day && state.cal && dayOf(day);
+    if (!d || d.state === "upcoming" || d.state === "live") day = null;
+    state.view = day;
+    if (!opts.fromUrl && window.history && history.pushState) {
+      var url = new URL(location.href);
+      if (day) url.searchParams.set("day", day); else url.searchParams.delete("day");
+      history.pushState(null, "", url);
+    }
+    render();
+    if (opts.scroll !== false) $("xmasPrize").scrollIntoView({ behavior: "smooth", block: "center" });
+    if (day) loadDay(day);
+  }
+
+  function loadDay(day) {
+    return R.api("/api/xmas/day?day=" + day).then(function (v) {
+      if (state.view !== day) return;
+      state.dayData = v;
+      render();
+    }, function (err) { if (state.view === day) R.toast(esc(err.message)); });
+  }
+
   // Every second: the countdowns, and reload when the day turns over
   var turning = 0;
   function tick() {
@@ -80,7 +146,7 @@
     var now = Date.now(), timer = $("prizeTimer");
     if (c.live) {
       if (now >= c.live.endsAt) { turnOver(now); return; }
-      timer.textContent = clock(c.live.endsAt - now);
+      if (!state.view) timer.textContent = clock(c.live.endsAt - now);
       var next = document.querySelector("[data-next-box]");
       if (next) next.textContent = clock(c.live.endsAt - now);
     } else if (now < startOf(c.first)) {
@@ -168,6 +234,7 @@
   function renderMine() {
     var c = state.cal, me = state.me, el = $("xmasMine");
     var cap = c.dailyCap;
+    if (state.view) { renderPastMine(); return; }
     if (!c.live) { el.hidden = true; return; }
     el.hidden = false;
     var head = '<h2 class="xmas-card__title">Your tickets today</h2>';
@@ -217,7 +284,8 @@
         : d.state === "live" ? '<span class="xday__state xday__state--live">TODAY</span>'
         : d.state === "closed" ? '<span class="xday__state">Drawing soon</span>'
         : '<span class="xday__state">Won by <b>' + d.winners.map(function (w) { return esc(w.name); }).join(", ") + "</b></span>";
-      var open = d.state === "drawn" || d.state === "closed";
+      // Every day that has started opens: today goes back to today, a past day shows its numbers and winner
+      var open = d.state !== "upcoming";
       // The days to come are a surprise: the server doesn't send their prize
       if (d.prize == null) {
         return '<li class="xday xday--' + d.state + ' xday--mystery"><div class="xday__open" aria-label="' + esc(dayLabel(d.day)) + ': a mystery prize, revealed on the day">' +
@@ -225,8 +293,9 @@
           '<img class="xday__img" src="' + GIFT + '" alt="" width="76" height="76" loading="lazy" decoding="async" />' +
           '<span class="xday__prize">Mystery prize</span><span class="xday__value">?</span>' + foot + "</div></li>";
       }
-      return '<li class="xday xday--' + d.state + '">' +
-        (open ? '<button class="xday__open" type="button" data-day="' + d.day + '" aria-label="' + esc(dayLabel(d.day) + ": " + d.prize) + ', see the draw">' : '<div class="xday__open">') +
+      var on = state.view ? state.view === d.day : d.state === "live";
+      return '<li class="xday xday--' + d.state + (on ? " xday--selected" : "") + '">' +
+        (open ? '<button class="xday__open" type="button" data-day="' + d.day + '" aria-pressed="' + on + '" aria-label="' + esc(dayLabel(d.day) + ": " + d.prize) + (d.state === "live" ? ", today" : ", see that day") + '">' : '<div class="xday__open">') +
           '<span class="xday__num">' + dayNum(d.day) + '</span><span class="xday__month">DEC</span>' +
           '<img class="xday__img" src="' + esc(d.image || GIFT) + '" alt="" width="76" height="76" loading="lazy" decoding="async" />' +
           '<span class="xday__prize">' + esc(d.prize) + "</span>" +
@@ -388,10 +457,16 @@
       // Hidden from players: there's nothing here for them yet
       if (both[0].hidden && !both[0].days) { location.replace("/"); return; }
       document.documentElement.classList.remove("xmas-wait");
+      var first = !state.cal;
       state.cal = both[0];
       state.me = both[1];
       state.failed = false;
+      // A link straight to a day (?day=2026-12-01)
+      var wanted = first && new URLSearchParams(location.search).get("day");
+      if (wanted) { selectDay(wanted, { fromUrl: true, scroll: false }); return; }
       render();
+      // The day being looked at may have been drawn since
+      if (state.view) loadDay(state.view);
     }, function () {
       document.documentElement.classList.remove("xmas-wait");
       if (state.cal) return;
@@ -428,13 +503,19 @@
       if (e.target.closest("#openBox")) { openBox(); return; }
       var pill = e.target.closest("[data-xmas-dialog]");
       if (pill) { $({ rules: "xmasRules", top: "xmasTopDialog", winners: "xmasWinnersDialog" }[pill.getAttribute("data-xmas-dialog")]).showModal(); return; }
+      var details = e.target.closest("[data-day-details]");
+      if (details) { showDay(details.getAttribute("data-day-details")); return; }
+      if (e.target.closest("[data-back]")) { selectDay(null); return; }
       var day = e.target.closest("[data-day]");
       if (day) {
-        // From the winners list, the day's details open on top of it
+        // From the winners list too: close it and go to that day
         var open = document.querySelector("#xmasWinnersDialog[open]");
         if (open) open.close();
-        showDay(day.getAttribute("data-day"));
+        selectDay(day.getAttribute("data-day"));
       }
+    });
+    window.addEventListener("popstate", function () {
+      selectDay(new URLSearchParams(location.search).get("day"), { fromUrl: true, scroll: false });
     });
   }
 

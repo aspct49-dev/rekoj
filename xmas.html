@@ -141,6 +141,11 @@
               PAST WINNERS
             </button>
           </div>
+          <!-- Santa RekoJ bobblehead: tap him, or drag his head (bobble.js) -->
+          <button type="button" class="bobble" id="bobble" aria-label="Santa RekoJ bobblehead: give his head a wobble">
+            <img class="bobble__body" src="/assets/xmas/bobble-body.webp" alt="" width="480" height="618" draggable="false" />
+            <img class="bobble__head" src="/assets/xmas/bobble-head.webp" alt="" width="560" height="682" draggable="false" />
+          </button>
         </header>
 
         <!-- The gift box -->
@@ -294,6 +299,7 @@
   <script src="content.js"></script>
   <script src="site.js"></script>
   <script src="xmas.js"></script>
+  <script src="bobble.js" defer></script>
   <!-- The 3D gift box (three.js, loaded on this page only) -->
   <script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.min.js","three/addons/":"/vendor/three/examples/jsm/"}}</script>
   <script type="module" src="giftbox3d.js"></script>

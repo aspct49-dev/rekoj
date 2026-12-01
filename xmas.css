@@ -67,6 +67,32 @@ body[data-page="xmas"] {
 .xmas-hero__sub b { color: var(--x-gold); }
 .xmas-pills { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 18px; }
 
+/* Santa RekoJ bobblehead (bobble.js). Laid out on a 120 x 236 frame: the body stands at the
+   bottom, the head sits on the neck and turns around it (transform-origin = the neck). */
+.xmas-hero { position: relative; }
+.bobble {
+  /* He stands on the gift box card: his base rests on its candy-cane edge (the card is 36px below) */
+  position: absolute;
+  z-index: 2;
+  bottom: -42px;
+  right: 40px;
+  width: 200px;
+  aspect-ratio: 120 / 236;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: grab;
+  touch-action: pan-y;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.bobble:active { cursor: grabbing; }
+.bobble:focus-visible { outline: 3px solid var(--x-gold); outline-offset: 4px; border-radius: 16px; }
+.bobble img { position: absolute; display: block; height: auto; pointer-events: none; will-change: transform; }
+.bobble__body { left: 11.67%; bottom: 0; width: 83.33%; transform-origin: 50% 100%; }
+.bobble__head { left: 4.83%; top: 3.11%; width: 83.67%; transform-origin: 61% 88%; }
+
 .xmas-card, .xmas-stage {
   position: relative;
   border: 2px solid var(--x-line);
@@ -256,14 +282,20 @@ button.xday__open:active { translate: 0 2px; }
 .xday--mystery .xday__img { opacity: .9; }
 .xday--mystery .xday__value { min-width: 34px; }
 
-/* Today: a gold frame */
-.xday--live .xday__open { outline: 4px solid var(--x-gold); outline-offset: 0; }
+/* The day being looked at (today, unless another day is chosen): a gold frame */
+.xday--selected .xday__open { outline: 4px solid var(--x-gold); outline-offset: 0; }
 /* Finished days: the door is open, paper behind it */
 .xday--drawn .xday__open, .xday--closed .xday__open { border-bottom-color: #d9c79c; background: var(--x-cream); color: var(--x-ink); }
 .xday--drawn .xday__open::before, .xday--closed .xday__open::before { border-color: rgba(11, 18, 32, .2); }
 .xday--drawn .xday__num, .xday--closed .xday__num { color: var(--x-red); }
 .xday--drawn .xday__value, .xday--closed .xday__value { background: var(--x-ink); color: var(--x-cream); }
 .xday--drawn .xday__state { color: var(--x-green-d); opacity: 1; }
+
+/* A finished day, chosen in the calendar */
+.xmas-past__actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+.xmas-past__actions .xmas-btn--inline { margin-top: 0; }
+.xmas-back { height: 50px; padding: 0 20px; border-radius: 14px; color: #f2f4f8; font-weight: 700; font-size: 15px; letter-spacing: .4px; }
+.xmas-mine .xmas-top { margin-top: 14px; }
 
 /* Dialogs: rules, top tickets, a finished day ----------------------- */
 .dialog--xmas { width: min(520px, calc(100vw - 32px)); }
@@ -304,6 +336,12 @@ button.xday__open:active { translate: 0 2px; }
 /* Smaller screens ---------------------------------------------------- */
 @media (max-width: 1100px) {
   .xmas-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .bobble { width: 170px; right: 24px; }
+}
+@media (max-width: 1000px) {
+  /* No room beside the title: he stands under the buttons, still on the card's edge
+     (his -42px margin and the card's 36px margin collapse into a 6px overlap) */
+  .bobble { position: relative; bottom: auto; right: auto; display: block; width: 150px; margin: 18px auto -42px; }
 }
 @media (max-width: 900px) {
   .xmas-stage { grid-template-columns: minmax(0, 1fr); padding: 14px 20px 22px; }

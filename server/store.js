@@ -54,7 +54,7 @@ function defaults(table) {
       // The Christmas calendar: each day's draw seed is made now, so it's
       // fixed before anyone has tickets (only its hash is shown until the draw)
       const days = {};
-      C.xmas.days.forEach((d) => {
+      require("./xmas-config").days.forEach((d) => {
         const seed = crypto.randomBytes(32).toString("hex");
         days[d.day] = { seed, seedHash: crypto.createHash("sha256").update(seed).digest("hex"), entries: null, draws: [], paid: false };
       });

@@ -43,10 +43,9 @@
       $("statEntrants").textContent = num(live.entrants);
       $("statTickets").textContent = num(live.tickets);
     } else if (now < startOf(c.first)) {
-      var first = dayOf(c.first);
       label.textContent = "FIRST PRIZE · " + dayLabel(c.first);
-      name.textContent = first.prize;
-      value.textContent = dollars(first.value) + " value";
+      name.textContent = "A mystery prize";
+      value.textContent = "Revealed at midnight CET on " + dayLabel(c.first) + ".";
       tl.textContent = "THE CALENDAR OPENS IN";
     } else {
       label.textContent = "THE CALENDAR IS OVER";
@@ -172,9 +171,11 @@
     if (!c.live) { el.hidden = true; return; }
     el.hidden = false;
     var head = '<h2 class="xmas-card__title">Your tickets today</h2>';
+    var auto = 'Everyone who wagers on Razed under code <span class="accent">' + esc(R.config.code) + "</span> is in automatically: 1 ticket for every " + dollars(c.perTicket) +
+      " wagered today, up to " + num(cap) + ". Nothing to sign up for.";
     if (!me || !me.user) {
-      el.innerHTML = head + '<p class="xmas-mine__note">Log in with Kick and link your Razed username to start collecting tickets: 1 ticket for every ' + dollars(c.perTicket) +
-        " you wager on Razed, up to " + num(cap) + ' a day.</p><a class="btn xmas-btn xmas-btn--inline" href="' + esc(R.loginUrl("/xmas")) + '">LOG IN WITH KICK</a>';
+      el.innerHTML = head + '<p class="xmas-mine__note">' + auto + " Log in and link your Razed username to see your tickets here and open the free daily gift box.</p>" +
+        '<a class="btn xmas-btn xmas-btn--inline" href="' + esc(R.loginUrl("/xmas")) + '">LOG IN WITH KICK</a>';
       return;
     }
     var wins = (me.wins || []).map(function (w) {
@@ -182,9 +183,9 @@
     }).join("");
     if (!me.link || me.link.status !== "approved") {
       var pending = me.link && me.link.status === "pending";
-      el.innerHTML = head + wins + '<p class="xmas-mine__note">' + (pending
-        ? "Your Razed username <b>" + esc(me.link.username) + "</b> is waiting for approval. Today’s wagers count once it’s approved."
-        : 'Link the Razed username you play on under code <span class="accent">' + esc(R.config.code) + "</span> to collect tickets.") + "</p>" +
+      el.innerHTML = head + wins + '<p class="xmas-mine__note">' + auto + " " + (pending
+        ? "Your Razed username <b>" + esc(me.link.username) + "</b> is waiting for approval; once it’s approved you’ll see your tickets here and can open the gift box."
+        : "Link your Razed username to see your tickets here and open the free daily gift box.") + "</p>" +
         (pending ? "" : '<a class="btn xmas-btn xmas-btn--inline" href="/profile#links">LINK YOUR RAZED USERNAME</a>');
       return;
     }
@@ -217,6 +218,13 @@
         : d.state === "closed" ? '<span class="xday__state">Drawing soon</span>'
         : '<span class="xday__state">Won by <b>' + d.winners.map(function (w) { return esc(w.name); }).join(", ") + "</b></span>";
       var open = d.state === "drawn" || d.state === "closed";
+      // The days to come are a surprise: the server doesn't send their prize
+      if (d.prize == null) {
+        return '<li class="xday xday--' + d.state + ' xday--mystery"><div class="xday__open" aria-label="' + esc(dayLabel(d.day)) + ': a mystery prize, revealed on the day">' +
+          '<span class="xday__num">' + dayNum(d.day) + '</span><span class="xday__month">DEC</span>' +
+          '<img class="xday__img" src="' + GIFT + '" alt="" width="76" height="76" loading="lazy" decoding="async" />' +
+          '<span class="xday__prize">Mystery prize</span><span class="xday__value">?</span>' + foot + "</div></li>";
+      }
       return '<li class="xday xday--' + d.state + '">' +
         (open ? '<button class="xday__open" type="button" data-day="' + d.day + '" aria-label="' + esc(dayLabel(d.day) + ": " + d.prize) + ', see the draw">' : '<div class="xday__open">') +
           '<span class="xday__num">' + dayNum(d.day) + '</span><span class="xday__month">DEC</span>' +

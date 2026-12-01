@@ -1,17 +1,18 @@
 /*
  * The Christmas calendar (/xmas): a prize a day, drawn among that day's tickets.
  *
- * Settings and the starting prizes are in content.js (xmas). A day runs from
+ * Settings and the prizes are in server/xmas-config.js. A day runs from
  * midnight to midnight CET (23:00 to 23:00 UTC in December), and tickets
  * start again each day:
  *
- *   wager  what a player with an approved Razed link wagered that day (every
- *          code in data.js counts), 1 ticket per `perTicket` dollars, capped
- *   box    one free gift box a day: 1 to 5 tickets, rolled here and kept. It
- *          needs an approved link (so every box is a real player under the
- *          code) and both follows clicked (Kick and X can't confirm a follow,
- *          so the click is what's recorded)
- *   bonus  tickets an admin adds or takes away
+ *   wager  everyone who wagers on Razed under the code that day (every code in
+ *          data.js) is in automatically, by their Razed username: nothing to
+ *          link or join. 1 ticket per `perTicket` dollars, capped at dailyCap
+ *   box    an optional free gift box a day: 1 to 5 extra tickets, rolled here
+ *          and kept. It needs a Kick login, an approved Razed link (so the box
+ *          lands on a real player under the code) and both follows clicked
+ *          (Kick and X can't confirm a follow, so the click is what's recorded)
+ *   bonus  tickets an admin adds or takes away, by Razed (or linked Kick) name
  *
  * Draws work like the wager raffles: each day's seed is made when the
  * calendar is first set up and only its SHA-256 hash is shown, so it's fixed
@@ -33,12 +34,12 @@
  *
  * Tables: xmas { days: { <day>: { seed, seedHash, entries, draws, paid, prize?, value? } } }
  *         xmasBoxes { <day>: { <userId>: { tickets, at } } }
- *         xmasBonus { <day>: { <userId>: n } }      xmasFollows { <userId>: { kick, x } }
- *         xmasSplits { <UTC day>: { at, players: { <razed name, lower case>: wagered } } }
+ *         xmasBonus { <day>: { <razed name, lower case>: n } }      xmasFollows { <userId>: { kick, x } }
+ *         xmasSplits { <UTC day>: { at, players: { <razed name, lower case>: wagered }, names: { <lower>: Name } } }
  *         settings { xmasVisible }
  */
 const crypto = require("crypto");
-const X = require("../content.js").REKOJ_CONTENT.xmas;
+const X = require("./xmas-config");
 const store = require("./store");
 const wager = require("./wager");
 const { drawNext, mask } = require("./wagerraffles")._test;
@@ -69,7 +70,7 @@ function requireDay(day) {
   return String(day);
 }
 
-/** A day's prize: the admin's edit if there is one, else content.js. */
+/** A day's prize: the admin's edit if there is one, else xmas-config.js. */
 function prizeOf(day, rec) {
   const c = cfg(day);
   return { prize: (rec && rec.prize) || c.prize, value: rec && rec.value != null ? rec.value : c.value, image: c.image || null };
@@ -101,21 +102,27 @@ function utcDayTotals(day, opts) {
   return wager.getWagers(X.casino, from, Math.min(from + DAY, now), opts);
 }
 
-/** What each player wagered on a calendar day: Map of lower-case Razed name to dollars (see the top of the file). */
+/**
+ * What each player wagered on a calendar day (see the top of the file):
+ * { amounts: Map of lower-case Razed name to dollars, names: Map of lower-case name to the name as Razed spells it }
+ */
 async function wagersFor(day, opts) {
   const splits = await store.read("xmasSplits");
-  const before = isoDay(utcStart(day) - DAY), out = new Map();
-  const add = (k, v) => { if (v > 0.0001) out.set(k, (out.get(k) || 0) + v); };
+  const before = isoDay(utcStart(day) - DAY), amounts = new Map(), names = new Map();
+  const add = (k, v, name) => {
+    if (name) names.set(k, name);
+    if (v > 0.0001) amounts.set(k, (amounts.get(k) || 0) + v);
+  };
   // The hour before UTC midnight, after the day before's save
   const sb = splits[before];
   if (sb && Date.now() > dayStart(day)) {
-    for (const [k, r] of await utcDayTotals(before, opts)) add(k, r.wagered - (sb.players[k] || 0));
+    for (const [k, r] of await utcDayTotals(before, opts)) add(k, r.wagered - (sb.players[k] || 0), r.name);
   }
   // This UTC day, up to its save (or all of it, without one)
   const s = splits[day];
-  if (s) Object.keys(s.players).forEach((k) => add(k, s.players[k]));
-  else for (const [k, r] of await utcDayTotals(day, opts)) add(k, r.wagered);
-  return out;
+  if (s) Object.keys(s.players).forEach((k) => add(k, s.players[k], (s.names && s.names[k]) || names.get(k) || k));
+  else for (const [k, r] of await utcDayTotals(day, opts)) add(k, r.wagered, r.name);
+  return { amounts, names };
 }
 
 /** When a day can be drawn: a few minutes after midnight CET, or after 01:00 CET without a save. */
@@ -135,41 +142,56 @@ async function noteSplit(now = Date.now()) {
   if (!cfg(day) && !cfg(isoDay(utcStart(day) + DAY))) return false;
   lastSplit = now;
   const totals = await utcDayTotals(day, { fresh: true });
-  const players = {};
-  for (const [k, r] of totals) players[k] = r.wagered;
+  const players = {}, names = {};
+  for (const [k, r] of totals) { players[k] = r.wagered; names[k] = r.name; }
   await store.update("xmasSplits", (d) => {
     if (d[day] && d[day].at >= now) return;
-    d[day] = { at: now, players };
+    d[day] = { at: now, players, names };
   });
   return true;
 }
 const noteSplitQuietly = () => noteSplit().catch((err) => console.error("[xmas] couldn't save the midnight totals:", err.message));
 
 /**
- * Everyone with tickets for a day, right now: [{ userId, kick, razed, wagered,
- * wagerTickets, boxTickets, bonusTickets, tickets, name }] sorted by Kick name.
+ * Everyone with tickets for a day, right now, sorted by Razed name:
+ * [{ key, razed, kick, userId, wagered, wagerTickets, boxTickets, bonusTickets, tickets, name }].
+ * Everyone who wagered under the code is in; kick and userId are set when
+ * the player has linked their Razed username here (that's where a gift box
+ * comes from).
  */
 async function standings(day, opts) {
   if (Date.now() < dayStart(day)) return [];
-  const [links, boxes, bonus, map] = await Promise.all([
+  const [links, boxes, bonus, w] = await Promise.all([
     store.read("links"), store.read("xmasBoxes"), store.read("xmasBonus"),
     wagersFor(day, opts),
   ]);
-  const box = boxes[day] || {}, extra = bonus[day] || {};
-  return links
-    .filter((l) => l.casino === X.casino && l.status === "approved")
-    .map((l) => {
-      const wagered = map.get(l.username.toLowerCase()) || 0;
-      const wagerTickets = Math.min(X.dailyCap, Math.floor(wagered / X.perTicket + 1e-9));
-      const boxTickets = box[l.userId] ? box[l.userId].tickets : 0;
-      const bonusTickets = extra[l.userId] || 0;
-      return {
-        userId: l.userId, kick: l.kickName, name: l.kickName, razed: l.username, wagered: round2(wagered),
-        wagerTickets, boxTickets, bonusTickets, tickets: Math.max(0, wagerTickets + boxTickets + bonusTickets),
-      };
+  const box = boxes[day] || {}, extra = bonus[day] || {}, rows = new Map();
+  const row = (key, name) => {
+    if (!rows.has(key)) rows.set(key, { key, razed: name, kick: null, userId: null, wagered: 0, boxTickets: 0, bonusTickets: 0 });
+    return rows.get(key);
+  };
+  for (const [k, v] of w.amounts) row(k, w.names.get(k) || k).wagered = v;
+  // Linked players: who they are on Kick, and their gift box (even on a day they didn't wager)
+  for (const l of links) {
+    if (l.casino !== X.casino || l.status !== "approved") continue;
+    const k = l.username.toLowerCase(), b = box[l.userId];
+    if (!rows.has(k) && !b) continue;
+    const r = row(k, l.username);
+    r.kick = l.kickName;
+    r.userId = l.userId;
+    if (b) r.boxTickets = b.tickets;
+  }
+  for (const k of Object.keys(extra)) row(k, k).bonusTickets = extra[k];
+  return [...rows.values()]
+    .map((r) => {
+      const wagerTickets = Math.min(X.dailyCap, Math.floor(r.wagered / X.perTicket + 1e-9));
+      return Object.assign(r, {
+        name: r.razed, wagered: round2(r.wagered), wagerTickets,
+        tickets: Math.max(0, wagerTickets + r.boxTickets + r.bonusTickets),
+      });
     })
     .filter((e) => e.tickets > 0)
-    .sort((a, b) => a.kick.toLowerCase().localeCompare(b.kick.toLowerCase()) || String(a.userId).localeCompare(String(b.userId)));
+    .sort((a, b) => a.key.localeCompare(b.key));
 }
 
 /** standings(), or what's known without Razed if it can't be reached: { entries, error } */
@@ -187,7 +209,7 @@ const total = (entries) => entries.reduce((s, e) => s + e.tickets, 0);
 
 function winnersOf(rec, full) {
   return kept(rec.draws).map((d) => Object.assign(
-    { name: full ? d.kick : mask(d.kick), ticket: d.ticket, pool: d.pool, at: d.at },
+    { name: full ? d.razed : mask(d.razed), ticket: d.ticket, pool: d.pool, at: d.at },
     full ? { n: d.n, razed: d.razed, userId: d.userId, by: d.by } : {}
   ));
 }
@@ -202,12 +224,14 @@ async function publicView(now = Date.now()) {
     const { entries, error } = await liveStandings(todayId);
     live = {
       day: todayId, endsAt: dayEnd(todayId), entrants: entries.length, tickets: total(entries), error,
-      top: entries.slice().sort((a, b) => b.tickets - a.tickets).slice(0, 10).map((e) => ({ name: mask(e.kick), tickets: e.tickets })),
+      top: entries.slice().sort((a, b) => b.tickets - a.tickets).slice(0, 10).map((e) => ({ name: mask(e.razed), tickets: e.tickets })),
     };
   }
   const days = X.days.map((d) => {
     const rec = table.days[d.day], state = stateOf(d.day, rec, now);
-    return Object.assign({ day: d.day, state, seedHash: rec.seedHash }, prizeOf(d.day, rec), {
+    // A day's prize is a surprise until the day starts
+    const prize = state === "upcoming" ? { prize: null, value: null, image: null } : prizeOf(d.day, rec);
+    return Object.assign({ day: d.day, state, seedHash: rec.seedHash }, prize, {
       winners: winnersOf(rec, false),
       entrants: rec.entries ? rec.entries.length : null,
       tickets: rec.entries ? total(rec.entries) : null,
@@ -222,10 +246,11 @@ async function publicView(now = Date.now()) {
 /** One drawn day in full, for checking the draw: frozen entries (masked), draws, seed. */
 async function dayView(day, now = Date.now()) {
   day = requireDay(day);
+  if (now < dayStart(day)) fail(404, "That day hasn't started yet.");
   const rec = (await store.read("xmas")).days[day];
   const drawn = stateOf(day, rec, now) === "drawn";
   return Object.assign({ day, id: drawId(day), seedHash: rec.seedHash, seed: drawn ? rec.seed : null }, prizeOf(day, rec), {
-    entries: rec.entries ? rec.entries.map((e) => ({ name: mask(e.kick), tickets: e.tickets })) : null,
+    entries: rec.entries ? rec.entries.map((e) => ({ name: mask(e.razed), tickets: e.tickets })) : null,
     draws: rec.draws.map((d) => ({ n: d.n, index: d.index, ticket: d.ticket, pool: d.pool, rerolled: !!d.rerolledAt })),
   });
 }
@@ -242,7 +267,7 @@ async function meView(user, now = Date.now()) {
   let mine = null;
   if (todayId) {
     const { entries, error } = await liveStandings(todayId);
-    const e = entries.find((x) => x.userId === user.id);
+    const e = link && link.status === "approved" ? entries.find((x) => x.key === link.username.toLowerCase()) : null;
     const box = (boxes[todayId] || {})[user.id] || null;
     mine = {
       day: todayId, error,
@@ -251,8 +276,9 @@ async function meView(user, now = Date.now()) {
       tickets: e ? e.tickets : 0, allTickets: total(entries),
     };
   }
+  const mineName = link && link.status === "approved" ? link.username.toLowerCase() : null;
   const wins = X.days
-    .filter((d) => kept(table.days[d.day].draws).some((w) => w.userId === user.id))
+    .filter((d) => kept(table.days[d.day].draws).some((w) => w.userId === user.id || (mineName && String(w.razed).toLowerCase() === mineName)))
     .map((d) => Object.assign({ day: d.day }, prizeOf(d.day, table.days[d.day])));
   return {
     link: link ? { status: link.status, username: link.username } : null,
@@ -393,18 +419,19 @@ async function setPrize(day, prize, value) {
   });
 }
 
-/** Set a linked player's bonus tickets for a day (can be negative), before its tickets are frozen. */
-async function setBonus(day, kick, tickets) {
+/** Set a player's bonus tickets for a day (can be negative), before its tickets are frozen: by Razed name, or a linked player's Kick name. */
+async function setBonus(day, name, tickets) {
   day = requireDay(day);
   tickets = Math.round(Number(tickets));
   if (!(tickets >= -1000 && tickets <= 1000)) fail(400, "Bonus tickets have to be between -1000 and 1000.");
-  const name = String(kick || "").trim().toLowerCase();
-  const link = (await store.read("links")).find((l) => l.casino === X.casino && l.status === "approved" && String(l.kickName).toLowerCase() === name);
-  if (!link) fail(404, "No player with an approved Razed link has that Kick name.");
+  const want = String(name || "").trim().toLowerCase();
+  if (!want) fail(400, "Give a Razed or Kick username.");
+  const link = (await store.read("links")).find((l) => l.casino === X.casino && l.status === "approved" && String(l.kickName).toLowerCase() === want);
+  const key = link ? link.username.toLowerCase() : want;
   if ((await store.read("xmas")).days[day].entries) fail(409, "That day's tickets are already frozen.");
   await store.update("xmasBonus", (d) => {
     d[day] = d[day] || {};
-    if (tickets) d[day][link.userId] = tickets; else delete d[day][link.userId];
+    if (tickets) d[day][key] = tickets; else delete d[day][key];
   });
 }
 

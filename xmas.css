@@ -252,6 +252,10 @@ button.xday__open:active { translate: 0 2px; }
 .xday__state { margin-top: auto; padding-top: 8px; font-size: 12px; line-height: 1.3; opacity: .85; }
 .xday__state b { font-weight: 700; }
 .xday__state--live { padding: 3px 10px; margin-top: 8px; border-radius: 999px; background: var(--x-gold); color: var(--x-ink); font-weight: 800; letter-spacing: .8px; opacity: 1; }
+/* A day still to come: the prize is a surprise */
+.xday--mystery .xday__img { opacity: .9; }
+.xday--mystery .xday__value { min-width: 34px; }
+
 /* Today: a gold frame */
 .xday--live .xday__open { outline: 4px solid var(--x-gold); outline-offset: 0; }
 /* Finished days: the door is open, paper behind it */

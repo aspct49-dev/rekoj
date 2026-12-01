@@ -49,7 +49,7 @@
  *   GET  /api/admin/earnings            POST /api/admin/earnings/run  pay wager points to everyone owed
  *   GET  /api/admin/users
  *   GET  /api/admin/points?name=        POST /api/admin/points        {name, delta, reason}
- *   GET  /api/admin/xmas?day=           POST /api/admin/xmas  {action: draw|reroll|paid|prize|bonus, day, …}
+ *   GET  /api/admin/xmas?day=           POST /api/admin/xmas  {action: draw|reroll|paid|prize|bonus|visible, day, …}
  *   GET  /api/admin/leaderboards        POST /api/admin/leaderboards  {board, month, action: record|rerecord|remove}
  * Cron (Vercel, daily; Authorization: Bearer CRON_SECRET)
  *   GET  /api/cron/wager-points         pay wager points to everyone owed (and keep last month's
@@ -276,10 +276,12 @@ async function touchUser(user) {
 
 async function me(req, res) {
   const user = readSession(req);
-  if (!user) return json(res, 200, { user: null });
+  // What the header shows: the XMAS button only while the calendar is open to players
+  const site = { xmas: await xmas.isVisible().catch(() => false) };
+  if (!user) return json(res, 200, { user: null, site });
   let points = null, pointsError = null;
   try { points = await botrix.getViewer(user.username); } catch (err) { pointsError = err.message; }
-  return json(res, 200, { user, admin: isAdmin(user), points, pointsError });
+  return json(res, 200, { user, admin: isAdmin(user), points, pointsError, site });
 }
 
 async function listStore(req, res) {
@@ -1254,16 +1256,32 @@ async function cronWagerPoints(req, res) {
 
 /* ---------------------------------------------------------------- Christmas calendar */
 
+/** null while players can see the calendar; otherwise whether this request is an admin's. */
+async function xmasHidden(req) {
+  if (await xmas.isVisible()) return null;
+  const user = readSession(req);
+  return { admin: !!(user && isAdmin(user)) };
+}
+const NOT_OPEN = "The Christmas calendar isn't open yet.";
+
 async function xmasPublic(req, res) {
+  const hidden = await xmasHidden(req);
+  // Hidden: only admins see it, and nothing is kept at the edge
+  if (hidden && !hidden.admin) return json(res, 200, { hidden: true });
+  if (hidden) return json(res, 200, Object.assign(await xmas.publicView(), { hidden: true }));
   // The same for everyone: the edge may keep it for half a minute
   return json(res, 200, await xmas.publicView(), { "Cache-Control": "public, s-maxage=30, stale-while-revalidate=60" });
 }
 
 async function xmasDay(req, res, url) {
-  return json(res, 200, await xmas.dayView(url.searchParams.get("day")), { "Cache-Control": "public, s-maxage=30" });
+  const hidden = await xmasHidden(req);
+  if (hidden && !hidden.admin) fail(404, NOT_OPEN);
+  return json(res, 200, await xmas.dayView(url.searchParams.get("day")), hidden ? {} : { "Cache-Control": "public, s-maxage=30" });
 }
 
 async function xmasMe(req, res) {
+  const hidden = await xmasHidden(req);
+  if (hidden && !hidden.admin) return json(res, 200, { hidden: true });
   const user = readSession(req);
   if (!user) return json(res, 200, { user: null });
   return json(res, 200, Object.assign({ user: { username: user.username } }, await xmas.meView(user)));
@@ -1271,12 +1289,16 @@ async function xmasMe(req, res) {
 
 async function xmasFollow(req, res) {
   const user = requireUser(req);
+  const hidden = await xmasHidden(req);
+  if (hidden && !hidden.admin) fail(404, NOT_OPEN);
   const { which } = await readJson(req);
   return json(res, 200, { follow: await xmas.follow(user, which) });
 }
 
 async function xmasBox(req, res) {
   const user = requireUser(req);
+  const hidden = await xmasHidden(req);
+  if (hidden && !hidden.admin) fail(404, NOT_OPEN);
   throttle("xmas-box:" + user.id, 2000);
   return json(res, 200, await xmas.openBox(user));
 }
@@ -1294,6 +1316,7 @@ async function adminXmasAction(req, res) {
   else if (b.action === "paid") await xmas.setPaid(b.day, b.paid);
   else if (b.action === "prize") await xmas.setPrize(b.day, b.prize, b.value);
   else if (b.action === "bonus") await xmas.setBonus(b.day, b.kick, b.tickets);
+  else if (b.action === "visible") await xmas.setVisible(b.visible);
   else fail(400, "Unknown action.");
   return json(res, 200, await xmas.adminView(b.day));
 }

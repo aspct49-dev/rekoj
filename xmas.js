@@ -377,11 +377,15 @@
       R.api("/api/xmas"),
       R.api("/api/xmas/me").catch(function () { return state.me; }),
     ]).then(function (both) {
+      // Hidden from players: there's nothing here for them yet
+      if (both[0].hidden && !both[0].days) { location.replace("/"); return; }
+      document.documentElement.classList.remove("xmas-wait");
       state.cal = both[0];
       state.me = both[1];
       state.failed = false;
       render();
     }, function () {
+      document.documentElement.classList.remove("xmas-wait");
       if (state.cal) return;
       state.failed = true;
       $("prizeName").textContent = "Couldn’t load the calendar";

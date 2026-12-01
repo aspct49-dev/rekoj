@@ -293,7 +293,17 @@
   }
   function forgetAccount() { try { localStorage.removeItem(ACCOUNT_KEY); } catch (e) { /* ignore */ } }
 
+  // The XMAS button: while the calendar is open to players, or for admins.
+  // Remembered so the next page shows it from the first frame.
+  function renderSite(data) {
+    if (data.offline || !data.site) return;
+    var show = !!(data.site.xmas || data.admin);
+    document.documentElement.classList.toggle("show-xmas", show);
+    try { if (show) localStorage.setItem("rekoj-xmas", "1"); else localStorage.removeItem("rekoj-xmas"); } catch (e) {}
+  }
+
   function renderAccount(data) {
+    renderSite(data);
     var loginBtn = document.querySelector("[data-login]");
     var box = document.querySelector("[data-account]");
     if (!box || !loginBtn) return;

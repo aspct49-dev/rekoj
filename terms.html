@@ -5,7 +5,7 @@
   <!-- Start loading a page when its link is hovered/pressed (not login, admin or overlays) -->
   <script type="speculationrules">{"prefetch":[{"where":{"and":[{"href_matches":"/*"},{"not":{"href_matches":["/api/*","/admin*","/overlay*"]}}]},"eagerness":"moderate"}]}</script>
   <!-- Logged in last time? Keep LOGIN hidden from the first frame (the header fills in the account chip) -->
-  <script>try{localStorage.getItem("rekoj-account")&&document.documentElement.classList.add("has-account")}catch(e){}</script>
+  <script>try{localStorage.getItem("rekoj-account")&&document.documentElement.classList.add("has-account");localStorage.getItem("rekoj-xmas")&&document.documentElement.classList.add("show-xmas")}catch(e){}</script>
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Terms of Service | RekoJ</title>
   <meta name="description" content="The rules for the RekoJ leaderboards: who can take part, how standings are worked out, and how prizes are paid." />

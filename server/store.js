@@ -49,6 +49,7 @@ function defaults(table) {
     case "xmasBonus": return {};
     case "xmasFollows": return {};
     case "xmasSplits": return {};
+    case "settings": return { xmasVisible: false };
     case "xmas": {
       // The Christmas calendar: each day's draw seed is made now, so it's
       // fixed before anyone has tickets (only its hash is shown until the draw)

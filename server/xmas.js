@@ -28,10 +28,14 @@
  * no save was made, that day runs on to the end of its UTC day (01:00 CET)
  * and the next one starts from there: every wager still counts once.
  *
+ * The whole calendar can be hidden from players (admin → Xmas): the XMAS
+ * button goes from the nav and the page and its API answer only admins.
+ *
  * Tables: xmas { days: { <day>: { seed, seedHash, entries, draws, paid, prize?, value? } } }
  *         xmasBoxes { <day>: { <userId>: { tickets, at } } }
  *         xmasBonus { <day>: { <userId>: n } }      xmasFollows { <userId>: { kick, x } }
  *         xmasSplits { <UTC day>: { at, players: { <razed name, lower case>: wagered } } }
+ *         settings { xmasVisible }
  */
 const crypto = require("crypto");
 const X = require("../content.js").REKOJ_CONTENT.xmas;
@@ -75,6 +79,17 @@ function stateOf(day, rec, now) {
   if (now < dayStart(day)) return "upcoming";
   if (now < dayEnd(day)) return "live";
   return kept(rec.draws).length >= X.winners ? "drawn" : "closed";
+}
+
+/* ---------------------------------------------------------------- shown or hidden */
+
+/** Whether players can see the calendar. */
+async function isVisible() {
+  return !!(await store.read("settings")).xmasVisible;
+}
+
+async function setVisible(visible) {
+  await store.update("settings", (d) => { d.xmasVisible = !!visible; });
 }
 
 /* ---------------------------------------------------------------- tickets */
@@ -303,6 +318,7 @@ async function adminView(day, now = Date.now()) {
   const [follows, splits] = await Promise.all([store.read("xmasFollows"), store.read("xmasSplits")]);
   const drawFrom = await drawableAt(day);
   return {
+    visible: await isVisible(),
     settings: { perTicket: X.perTicket, dailyCap: X.dailyCap, boxOdds: X.boxOdds, winners: X.winners },
     waiting,
     days: X.days.map((d, i) => {
@@ -392,4 +408,4 @@ async function setBonus(day, kick, tickets) {
   });
 }
 
-module.exports = { publicView, dayView, meView, follow, openBox, adminView, draw, reroll, setPaid, setPrize, setBonus, today, standings, _test: { roll, stateOf, dayStart, dayEnd, noteSplit, wagersFor } };
+module.exports = { isVisible, setVisible, publicView, dayView, meView, follow, openBox, adminView, draw, reroll, setPaid, setPrize, setBonus, today, standings, _test: { roll, stateOf, dayStart, dayEnd, noteSplit, wagersFor } };

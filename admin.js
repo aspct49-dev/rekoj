@@ -1241,7 +1241,12 @@
           (x.tickets ? (e.tickets / x.tickets * 100).toFixed(1) + "%" : "") + "</td></tr>";
       }).join("");
 
-      panel.innerHTML =
+      var shown = '<div class="admin-card xadmin-vis"><div><b>' + (d.visible ? "Shown on the site" : "Hidden from players") + "</b>" +
+          '<p class="admin-muted">' + (d.visible ? "Everyone sees the XMAS button and the calendar."
+            : "The XMAS button and the calendar are hidden; only admins see them. Tickets and boxes still count for anyone who already has the link.") + "</p></div>" +
+        '<button class="abtn ' + (d.visible ? "abtn--danger" : "abtn--primary") + '" type="button" data-x="visible">' + (d.visible ? "Hide from site" : "Show on site") + "</button></div>";
+
+      panel.innerHTML = shown +
         '<div class="admin-toolbar"><p class="admin-muted">A prize a day, 1 to 24 December. A day runs midnight to midnight CET. Players with an approved Razed link get 1 ticket per ' +
           dollars(d.settings.perTicket) + " wagered that day (max " + money(d.settings.dailyCap) + "), plus one free gift box a day for 1 to 5 tickets. Tickets start again every day. " +
           "<b>" + money(d.followers) + "</b> player" + (d.followers === 1 ? " has" : "s have") + " clicked both follows. A few minutes after a day closes, pick it here and draw its winner.</p></div>" +
@@ -1278,6 +1283,13 @@
           } else if (a === "reroll") {
             run = R.confirm({ title: "Reroll " + xmasDay(x.day) + "?", html: "<p>Takes the prize back from the current winner (they can\u2019t win this day again) and draws another. Use it when a winner can\u2019t be reached or isn\u2019t eligible.</p>", confirm: "Reroll", danger: true })
               .then(function (ok) { if (ok) return act({ action: "reroll", day: x.day, n: Number(b.getAttribute("data-n")) }, "Rerolled."); });
+          } else if (a === "visible") {
+            run = R.confirm(d.visible
+              ? { title: "Hide the Christmas calendar?", html: "<p>The XMAS button disappears and players who open /xmas are sent to the home page. Only admins can see it until you show it again.</p>", confirm: "Hide", danger: true }
+              : { title: "Show the Christmas calendar?", html: "<p>Everyone gets the XMAS button and can open the calendar, collect tickets and open gift boxes.</p>", confirm: "Show" })
+              .then(function (ok) {
+                if (ok) return act({ action: "visible", visible: !d.visible, day: x.day }, d.visible ? "Hidden." : "Shown on the site.");
+              });
           } else if (a === "paid") {
             run = act({ action: "paid", day: x.day, paid: !info.paid }, info.paid ? "Marked not sent." : "Marked sent.");
           } else if (a === "prize") {

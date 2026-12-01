@@ -22,6 +22,9 @@ body[data-page="xmas"] {
   background: var(--x-bg);
 }
 
+/* Until the page knows the calendar is open to this visitor (see xmas.js) */
+.xmas-wait body { visibility: hidden; }
+
 /* Snow: behind the cards, in front of the page background */
 .xmas-snow { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
 

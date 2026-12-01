@@ -181,6 +181,8 @@ a { color: inherit; text-decoration: none; }
 .nav__item--raffles { width: 157px; gap: 14px; }
 .nav__item--store { width: 197px; gap: 15px; }
 .nav__item--xmas { width: 127px; gap: 13px; }
+/* Shown only while the calendar is open to players, or to admins (site.js sets the class) */
+html:not(.show-xmas) .nav__item--xmas { display: none; }
 .nav__item:hover { color: #8a95a8; }
 .nav__item:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .nav__icon { position: relative; display: grid; place-items: center; flex: none; }
@@ -1914,7 +1916,9 @@ html.is-overlay, html.is-overlay body { background: transparent; }
 .ov-alert__cost { display: flex; align-items: center; gap: 5px; margin: 0; color: #dadada; font-weight: 600; font-size: 13px; }
 .ov-alert__pic { width: 84px; height: 64px; object-fit: contain; }
 
-/* Admin → Xmas: the 24 days */
+/* Admin → Xmas: shown or hidden, and the 24 days */
+.xadmin-vis { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
+.xadmin-vis p { margin: 4px 0 0; }
 .xadmin-days { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
 .xadmin-day { width: 38px; height: 34px; border-radius: 8px; background: var(--panel); box-shadow: inset 0 1px 0 0 var(--panel-edge); color: #93a0bb; font-weight: 600; font-size: 14px; }
 .xadmin-day--live { color: #5fe09a; }

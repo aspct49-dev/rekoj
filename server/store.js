@@ -45,6 +45,20 @@ function defaults(table) {
     case "leaderboardArchive": return [];
     case "leaderboardLive": return {};
     case "leaderboardCarry": return {};
+    case "xmasBoxes": return {};
+    case "xmasBonus": return {};
+    case "xmasFollows": return {};
+    case "xmasSplits": return {};
+    case "xmas": {
+      // The Christmas calendar: each day's draw seed is made now, so it's
+      // fixed before anyone has tickets (only its hash is shown until the draw)
+      const days = {};
+      C.xmas.days.forEach((d) => {
+        const seed = crypto.randomBytes(32).toString("hex");
+        days[d.day] = { seed, seedHash: crypto.createHash("sha256").update(seed).digest("hex"), entries: null, draws: [], paid: false };
+      });
+      return { days };
+    }
     case "shop":
       return C.store.map((item, i) => ({
         id: newId(), name: item.name, cost: item.cost, tier: item.tier, image: item.image,

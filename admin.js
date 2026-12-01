@@ -1200,6 +1200,103 @@
     }
   };
 
+  /* ---------------- Christmas calendar ---------------- */
+
+  var XMAS_STATE = { upcoming: ["Upcoming", "muted"], live: ["Live", "done"], closed: ["Needs drawing", "pending"], drawn: ["Drawn", "done"] };
+  function xmasDay(day) { return Number(day.slice(8, 10)) + " Dec"; }
+
+  views.xmas = function (day) {
+    R.api("/api/admin/xmas" + (day ? "?day=" + day : "")).then(render, fail);
+
+    function act(body, done) {
+      return R.api("/api/admin/xmas", body).then(function (d) { if (done) R.toast(done); render(d); });
+    }
+
+    function render(d) {
+      var x = d.detail, st = XMAS_STATE[x.state];
+      setBadge("xmasBadge", d.waiting.length);
+      var kept = x.draws.filter(function (w) { return !w.rerolled; });
+      var info = d.days.filter(function (y) { return y.day === x.day; })[0];
+
+      var picker = '<div class="xadmin-days" role="group" aria-label="Day">' + d.days.map(function (y) {
+        return '<button type="button" class="xadmin-day xadmin-day--' + y.state + (y.day === x.day ? " is-on" : "") + '" data-xday="' + y.day + '" title="' + esc(xmasDay(y.day) + ": " + y.prize) + '">' +
+          Number(y.day.slice(8, 10)) + "</button>";
+      }).join("") + "</div>";
+
+      var acts = [];
+      if (x.state === "closed") acts.push('<button class="abtn abtn--ok" type="button" data-x="draw"' + (x.canDraw ? "" : " disabled") + ">Draw the winner</button>");
+      if (!x.draws.length) acts.push('<button class="abtn" type="button" data-x="prize">Edit prize</button>');
+      if (!x.frozen) acts.push('<button class="abtn" type="button" data-x="bonus">Bonus tickets</button>');
+      if (x.state === "drawn") acts.push('<button class="abtn' + (info.paid ? "" : " abtn--primary") + '" type="button" data-x="paid">' + (info.paid ? "Mark prize not sent" : "Mark prize sent") + "</button>");
+
+      var draws = x.draws.length ? '<h3 class="admin-subtitle">' + (kept.length ? "Winner" : "Draws") + '</h3><ol class="wr-admin__draws">' + x.draws.map(function (w) {
+        return '<li class="' + (w.rerolled ? "is-rerolled" : "") + '"><b>' + esc(w.kick) + '</b> <span class="admin-muted">Razed: ' + esc(w.razed) + "</span>" +
+          ' <small class="admin-muted">ticket ' + money(w.ticket + 1) + " of " + money(w.pool) + " \u00b7 " + when(w.at) + " \u00b7 by " + esc(w.by) + (w.rerolled ? " \u00b7 rerolled" : "") + "</small>" +
+          (!w.rerolled ? ' <button class="abtn abtn--sm" type="button" data-x="reroll" data-n="' + w.n + '">Reroll</button>' : "") + "</li>";
+      }).join("") + "</ol>" : "";
+
+      var rows = x.entries.map(function (e, i) {
+        return "<tr><td>" + (i + 1) + "</td><td><b>" + esc(e.kick) + "</b></td><td>" + esc(e.razed) + "</td><td>" + dollars(e.wagered) + "</td><td>" + money(e.wagerTickets) + "</td><td>" +
+          (e.boxTickets ? "+" + e.boxTickets : "\u2013") + "</td><td>" + (e.bonusTickets ? (e.bonusTickets > 0 ? "+" : "") + e.bonusTickets : "\u2013") + "</td><td><b>" + money(e.tickets) + "</b></td><td>" +
+          (x.tickets ? (e.tickets / x.tickets * 100).toFixed(1) + "%" : "") + "</td></tr>";
+      }).join("");
+
+      panel.innerHTML =
+        '<div class="admin-toolbar"><p class="admin-muted">A prize a day, 1 to 24 December. A day runs midnight to midnight CET. Players with an approved Razed link get 1 ticket per ' +
+          dollars(d.settings.perTicket) + " wagered that day (max " + money(d.settings.dailyCap) + "), plus one free gift box a day for 1 to 5 tickets. Tickets start again every day. " +
+          "<b>" + money(d.followers) + "</b> player" + (d.followers === 1 ? " has" : "s have") + " clicked both follows. A few minutes after a day closes, pick it here and draw its winner.</p></div>" +
+        (d.waiting.length ? '<p class="admin-notice">' + d.waiting.map(xmasDay).join(", ") + (d.waiting.length === 1 ? " is" : " are") + " closed and waiting to be drawn.</p>" : "") +
+        picker +
+        '<section class="admin-card wr-admin">' +
+          '<div class="wr-admin__head"><div><h2 class="admin-card__title">' + xmasDay(x.day) + " \u00b7 " + esc(x.prize) + ' <span class="pill pill--' + st[1] + '">' + st[0] + "</span>" +
+            (x.state === "drawn" ? ' <span class="pill pill--' + (info.paid ? "done" : "pending") + '">' + (info.paid ? "Prize sent" : "Prize not sent yet") + "</span>" : "") + "</h2>" +
+            '<p class="admin-muted">' + dollars(x.value) + " value \u00b7 " + (x.state === "upcoming" ? "opens " : x.state === "live" ? "closes " : "closed ") + when(x.state === "upcoming" ? x.endsAt - 86400000 : x.endsAt) +
+              " (your time)" + (x.state === "closed" && !x.canDraw ? " \u00b7 can be drawn from " + when(x.drawFrom) : "") +
+              (x.state !== "upcoming" && x.state !== "live" ? "<br />" + (x.split ? "Split at midnight from Razed\u2019s totals saved " + when(x.split.at)
+                : "No midnight save (nobody had the calendar open), so this day counts until 01:00 CET") : "") + "</p></div>" +
+            '<div class="admin-actions">' + acts.join("") + "</div></div>" +
+          '<div class="admin-tiles">' + wrTile(money(x.entries.length), x.frozen ? "Players (frozen)" : "Players (live)") + wrTile(money(x.tickets), "Tickets") +
+            wrTile(money(x.entries.filter(function (e) { return e.boxTickets; }).length), "Boxes opened") +
+            wrTile(dollars(Math.round(x.entries.reduce(function (s, e) { return s + e.wagered; }, 0))), "Wagered") + "</div>" +
+          (x.error ? '<p class="admin-warn">Couldn\u2019t load live tickets: ' + esc(x.error) + "</p>" : "") +
+          draws +
+          '<div class="admin-table-wrap admin-table-wrap--flat"><table class="admin-table admin-table--tight"><thead><tr><th>#</th><th>Kick</th><th>Razed</th><th>Wagered</th><th>Wager tickets</th><th>Box</th><th>Bonus</th><th>Total</th><th>Chance</th></tr></thead><tbody>' +
+            (rows || '<tr><td colspan="9" class="admin-muted">' + (x.state === "upcoming" ? "This day hasn\u2019t started." : "Nobody has tickets for this day yet.") + "</td></tr>") + "</tbody></table></div>" +
+          '<p class="admin-muted wr-admin__seed">Seed hash <code>' + esc(x.seedHash) + "</code></p>" +
+        "</section>";
+
+      panel.querySelectorAll("[data-xday]").forEach(function (b) {
+        b.addEventListener("click", function () { views.xmas(b.getAttribute("data-xday")); });
+      });
+      panel.querySelectorAll("[data-x]").forEach(function (b) {
+        b.addEventListener("click", function () {
+          var a = b.getAttribute("data-x"), run;
+          if (a === "draw") {
+            run = R.confirm({ title: "Draw " + xmasDay(x.day) + "?", html: "<p>Freezes that day\u2019s tickets (" + money(x.entries.length) + " player" + (x.entries.length === 1 ? "" : "s") + ", " + money(x.tickets) +
+              " tickets) and draws the winner of <b>" + esc(x.prize) + "</b>. The winner shows on the site straight away, name masked.</p>", confirm: "Draw" })
+              .then(function (ok) { if (ok) return act({ action: "draw", day: x.day }, "Drawn."); });
+          } else if (a === "reroll") {
+            run = R.confirm({ title: "Reroll " + xmasDay(x.day) + "?", html: "<p>Takes the prize back from the current winner (they can\u2019t win this day again) and draws another. Use it when a winner can\u2019t be reached or isn\u2019t eligible.</p>", confirm: "Reroll", danger: true })
+              .then(function (ok) { if (ok) return act({ action: "reroll", day: x.day, n: Number(b.getAttribute("data-n")) }, "Rerolled."); });
+          } else if (a === "paid") {
+            run = act({ action: "paid", day: x.day, paid: !info.paid }, info.paid ? "Marked not sent." : "Marked sent.");
+          } else if (a === "prize") {
+            run = formDialog("Prize for " + xmasDay(x.day), [
+              { name: "prize", label: "Prize", type: "text", value: x.prize, required: true },
+              { name: "value", label: "Value ($)", type: "number", step: "0.01", min: 0, value: x.value, required: true },
+            ], "Save").then(function (v) { if (v) return act({ action: "prize", day: x.day, prize: v.prize, value: Number(v.value) }, "Saved."); });
+          } else if (a === "bonus") {
+            run = formDialog("Bonus tickets for " + xmasDay(x.day), [
+              { name: "kick", label: "Kick username", type: "text", placeholder: "Their Kick name", required: true, hint: "They need an approved Razed link." },
+              { name: "tickets", label: "Bonus tickets", type: "number", step: "1", value: 5, required: true, hint: "Replaces any bonus they already have that day. Negative takes tickets away; 0 removes the bonus." },
+            ], "Save").then(function (v) { if (v) return act({ action: "bonus", day: x.day, kick: v.kick, tickets: Number(v.tickets) }, "Saved."); });
+          }
+          if (run) run.catch(fail);
+        });
+      });
+    }
+  };
+
   /* ---------------- points ---------------- */
 
   var pointsName = "";

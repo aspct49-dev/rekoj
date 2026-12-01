@@ -20,6 +20,10 @@
  *   POST /api/me/links/cancel {casino}            withdraw a request still waiting
  *   GET  /api/me/earnings               wager points this month (pays anything owed first)
  *   GET  /api/leaderboard/archive       past winners: every finished month, both boards (names masked)
+ *   GET  /api/xmas                      the Christmas calendar: every day, today's live tickets
+ *   GET  /api/xmas/day?day=             one drawn day in full, to check its draw
+ *   GET  /api/xmas/me                   my link, follows, tickets and gift box today
+ *   POST /api/xmas/follow {which: kick|x}   POST /api/xmas/box   open today's gift box
  * Admin (Kick usernames in ADMIN_KICK_USERNAMES)
  *   GET  /api/admin/overview
  *   GET  /api/admin/store               POST /api/admin/store         {item}  create or update
@@ -45,6 +49,7 @@
  *   GET  /api/admin/earnings            POST /api/admin/earnings/run  pay wager points to everyone owed
  *   GET  /api/admin/users
  *   GET  /api/admin/points?name=        POST /api/admin/points        {name, delta, reason}
+ *   GET  /api/admin/xmas?day=           POST /api/admin/xmas  {action: draw|reroll|paid|prize|bonus, day, …}
  *   GET  /api/admin/leaderboards        POST /api/admin/leaderboards  {board, month, action: record|rerecord|remove}
  * Cron (Vercel, daily; Authorization: Bearer CRON_SECRET)
  *   GET  /api/cron/wager-points         pay wager points to everyone owed (and keep last month's
@@ -67,6 +72,7 @@ const wager = require("./wager");
 const wagerRaffles = require("./wagerraffles");
 const earnings = require("./earnings");
 const leaderboards = require("./leaderboards");
+const xmas = require("./xmas");
 
 const TIERS = ["gold", "red", "purple", "blue"];
 const CASINO_IDS = Object.keys(wager.CASINOS);
@@ -1246,6 +1252,52 @@ async function cronWagerPoints(req, res) {
   return json(res, 200, { summary });
 }
 
+/* ---------------------------------------------------------------- Christmas calendar */
+
+async function xmasPublic(req, res) {
+  // The same for everyone: the edge may keep it for half a minute
+  return json(res, 200, await xmas.publicView(), { "Cache-Control": "public, s-maxage=30, stale-while-revalidate=60" });
+}
+
+async function xmasDay(req, res, url) {
+  return json(res, 200, await xmas.dayView(url.searchParams.get("day")), { "Cache-Control": "public, s-maxage=30" });
+}
+
+async function xmasMe(req, res) {
+  const user = readSession(req);
+  if (!user) return json(res, 200, { user: null });
+  return json(res, 200, Object.assign({ user: { username: user.username } }, await xmas.meView(user)));
+}
+
+async function xmasFollow(req, res) {
+  const user = requireUser(req);
+  const { which } = await readJson(req);
+  return json(res, 200, { follow: await xmas.follow(user, which) });
+}
+
+async function xmasBox(req, res) {
+  const user = requireUser(req);
+  throttle("xmas-box:" + user.id, 2000);
+  return json(res, 200, await xmas.openBox(user));
+}
+
+async function adminXmas(req, res, url) {
+  requireAdmin(req);
+  return json(res, 200, await xmas.adminView(url.searchParams.get("day") || null));
+}
+
+async function adminXmasAction(req, res) {
+  const admin = requireAdmin(req);
+  const b = await readJson(req);
+  if (b.action === "draw") { throttle("xmas-draw:" + b.day, 3000); await xmas.draw(b.day, admin.username); }
+  else if (b.action === "reroll") { throttle("xmas-draw:" + b.day, 3000); await xmas.reroll(b.day, b.n, admin.username); }
+  else if (b.action === "paid") await xmas.setPaid(b.day, b.paid);
+  else if (b.action === "prize") await xmas.setPrize(b.day, b.prize, b.value);
+  else if (b.action === "bonus") await xmas.setBonus(b.day, b.kick, b.tickets);
+  else fail(400, "Unknown action.");
+  return json(res, 200, await xmas.adminView(b.day));
+}
+
 /* ---------------------------------------------------------------- past leaderboards */
 
 async function leaderboardArchive(req, res) {
@@ -1362,6 +1414,13 @@ const ROUTES = {
   "POST /api/admin/earnings/run": adminEarningsRun,
   "GET /api/cron/wager-points": cronWagerPoints,
   "GET /api/leaderboard/archive": leaderboardArchive,
+  "GET /api/xmas": xmasPublic,
+  "GET /api/xmas/day": xmasDay,
+  "GET /api/xmas/me": xmasMe,
+  "POST /api/xmas/follow": xmasFollow,
+  "POST /api/xmas/box": xmasBox,
+  "GET /api/admin/xmas": adminXmas,
+  "POST /api/admin/xmas": adminXmasAction,
   "GET /api/admin/leaderboards": adminLeaderboards,
   "POST /api/admin/leaderboards": adminLeaderboardAction,
   "GET /api/admin/users": adminUsers,

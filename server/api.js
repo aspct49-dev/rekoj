@@ -53,7 +53,9 @@
  *   GET  /api/admin/leaderboards        POST /api/admin/leaderboards  {board, month, action: record|rerecord|remove}
  * Cron (Vercel, daily; Authorization: Bearer CRON_SECRET)
  *   GET  /api/cron/wager-points         pay wager points to everyone owed (and keep last month's
- *                                       leaderboard winners if nobody has opened the board since)
+ *                                       leaderboard winners if nobody has opened the board since;
+ *                                       also draws any Christmas day still waiting)
+ *   GET  /api/cron/xmas-draw            draw Christmas calendar days that closed without a winner
  * Auth: see kick.js.
  *
  * Wager raffles: a viewer links their casino username (an admin approves it),
@@ -1251,7 +1253,17 @@ async function cronWagerPoints(req, res) {
   if (req.headers.authorization !== "Bearer " + secret) fail(401, "Not allowed.");
   const summary = await earnings.creditAll("daily");
   await leaderboards.ensureAll();
-  return json(res, 200, { summary });
+  // Backstop for the Christmas draws, in case nothing drew a day overnight
+  const xmasDrawn = await xmas.autoDraw().catch((err) => { console.error("[xmas] cron draw failed:", err.message); return []; });
+  return json(res, 200, { summary, xmasDrawn });
+}
+
+/** Draw any Christmas calendar day that has closed and has no winner yet (also done on calendar visits). */
+async function cronXmasDraw(req, res) {
+  const secret = process.env.CRON_SECRET;
+  if (!secret) fail(503, "CRON_SECRET isn't set.");
+  if (req.headers.authorization !== "Bearer " + secret) fail(401, "Not allowed.");
+  return json(res, 200, { drawn: await xmas.autoDraw() });
 }
 
 /* ---------------------------------------------------------------- Christmas calendar */
@@ -1436,6 +1448,7 @@ const ROUTES = {
   "GET /api/admin/earnings": adminEarnings,
   "POST /api/admin/earnings/run": adminEarningsRun,
   "GET /api/cron/wager-points": cronWagerPoints,
+  "GET /api/cron/xmas-draw": cronXmasDraw,
   "GET /api/leaderboard/archive": leaderboardArchive,
   "GET /api/xmas": xmasPublic,
   "GET /api/xmas/day": xmasDay,

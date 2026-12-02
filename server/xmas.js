@@ -16,10 +16,12 @@
  *
  * Draws work like the wager raffles: each day's seed is made when the
  * calendar is first set up and only its SHA-256 hash is shown, so it's fixed
- * before anyone's tickets are. When an admin draws a closed day, that day's
- * entries are frozen (sorted by Kick name), winner k is the ticket at
+ * before anyone's tickets are. A closed day is drawn automatically a few
+ * minutes after midnight CET (autoDraw: on the next calendar visit, with the
+ * daily cron as a backstop); an admin can also draw it by hand. The draw
+ * freezes that day's entries (sorted by Razed name), winner k is the ticket at
  * HMAC-SHA256(seed, "xmas-<day>:<k>:0") along the frozen list, and the seed
- * is shown so anyone can check it. A reroll skips the old winner.
+ * is shown so anyone can check it. A reroll (admins only) skips the old winner.
  *
  * Razed reports wagers by whole UTC day, which ends an hour after midnight
  * CET. So in the 15 minutes before midnight CET every visit to the calendar
@@ -217,6 +219,7 @@ function winnersOf(rec, full) {
 /** The whole calendar for the page: every day, and today's live numbers. */
 async function publicView(now = Date.now()) {
   await noteSplitQuietly();
+  await autoDrawQuietly(now);
   const table = await store.read("xmas");
   const todayId = today(now);
   let live = null;
@@ -247,6 +250,7 @@ async function publicView(now = Date.now()) {
 async function dayView(day, now = Date.now()) {
   day = requireDay(day);
   if (now < dayStart(day)) fail(404, "That day hasn't started yet.");
+  await autoDrawQuietly(now);
   const rec = (await store.read("xmas")).days[day];
   const state = stateOf(day, rec, now);
   // The day's numbers: its frozen tickets once drawn, live ones before that
@@ -337,6 +341,7 @@ async function openBox(user, now = Date.now()) {
 
 /** Every day with its numbers, and one day's entries in full (default: the day that needs drawing, else today). */
 async function adminView(day, now = Date.now()) {
+  await autoDrawQuietly(now);
   const table = await store.read("xmas");
   const states = X.days.map((d) => ({ day: d.day, state: stateOf(d.day, table.days[d.day], now) }));
   const waiting = states.filter((s) => s.state === "closed").map((s) => s.day);
@@ -390,6 +395,40 @@ async function draw(day, by, now = Date.now()) {
   });
 }
 
+// Per warm instance: when a due day was last tried, so a failing one (Razed down, nobody had tickets) isn't retried on every visit
+let lastAuto = 0;
+const AUTO_EVERY = 60 * 1000;
+
+/**
+ * Draw every day that has closed, has its final totals and has never been
+ * drawn: a few minutes after midnight CET (01:03 CET without a midnight save).
+ * Runs on calendar visits and from the daily cron, so no admin is needed.
+ * Days that already have a winner are left alone; rerolls stay with admins.
+ * Returns the days it drew.
+ */
+async function autoDraw(now = Date.now()) {
+  const table = await store.read("xmas");
+  const due = [];
+  for (const d of X.days) {
+    const rec = table.days[d.day];
+    if (stateOf(d.day, rec, now) === "closed" && !rec.draws.length && now >= (await drawableAt(d.day))) due.push(d.day);
+  }
+  if (!due.length || now - lastAuto < AUTO_EVERY) return [];
+  lastAuto = now;
+  const drawn = [];
+  for (const day of due) {
+    try {
+      await draw(day, "auto", now);
+      drawn.push(day);
+    } catch (err) {
+      // 409: another visit drew it first, or nobody had tickets that day
+      if (err.status !== 409) console.error("[xmas] couldn't draw " + day + " automatically:", err.message);
+    }
+  }
+  return drawn;
+}
+const autoDrawQuietly = (now) => autoDraw(now).catch((err) => console.error("[xmas] automatic draw failed:", err.message));
+
 /** Take a winner back (they can't win that day again) and draw another. */
 async function reroll(day, n, by) {
   day = requireDay(day);
@@ -440,4 +479,4 @@ async function setBonus(day, name, tickets) {
   });
 }
 
-module.exports = { isVisible, setVisible, publicView, dayView, meView, follow, openBox, adminView, draw, reroll, setPaid, setPrize, setBonus, today, standings, _test: { roll, stateOf, dayStart, dayEnd, noteSplit, wagersFor } };
+module.exports = { isVisible, setVisible, publicView, dayView, meView, follow, openBox, adminView, draw, autoDraw, reroll, setPaid, setPrize, setBonus, today, standings, _test: { roll, stateOf, dayStart, dayEnd, noteSplit, wagersFor } };

@@ -1231,7 +1231,7 @@
 
       var draws = x.draws.length ? '<h3 class="admin-subtitle">' + (kept.length ? "Winner" : "Draws") + '</h3><ol class="wr-admin__draws">' + x.draws.map(function (w) {
         return '<li class="' + (w.rerolled ? "is-rerolled" : "") + '"><b>' + esc(w.razed) + '</b> <span class="admin-muted">' + (w.kick ? "Kick: " + esc(w.kick) : "not linked on the site") + "</span>" +
-          ' <small class="admin-muted">ticket ' + money(w.ticket + 1) + " of " + money(w.pool) + " \u00b7 " + when(w.at) + " \u00b7 by " + esc(w.by) + (w.rerolled ? " \u00b7 rerolled" : "") + "</small>" +
+          ' <small class="admin-muted">ticket ' + money(w.ticket + 1) + " of " + money(w.pool) + " \u00b7 " + when(w.at) + " \u00b7 " + (w.by === "auto" ? "drawn automatically" : "by " + esc(w.by)) + (w.rerolled ? " \u00b7 rerolled" : "") + "</small>" +
           (!w.rerolled ? ' <button class="abtn abtn--sm" type="button" data-x="reroll" data-n="' + w.n + '">Reroll</button>' : "") + "</li>";
       }).join("") + "</ol>" : "";
 
@@ -1249,8 +1249,8 @@
       panel.innerHTML = shown +
         '<div class="admin-toolbar"><p class="admin-muted">A prize a day, 1 to 24 December. A day runs midnight to midnight CET. Everyone who wagers on Razed under the code is entered automatically: 1 ticket per ' +
           dollars(d.settings.perTicket) + " wagered that day (max " + money(d.settings.dailyCap) + "). Players who log in, link Razed and follow can also open one free gift box a day for 1 to 5 extra tickets. Tickets start again every day. " +
-          "<b>" + money(d.followers) + "</b> player" + (d.followers === 1 ? " has" : "s have") + " clicked both follows. A few minutes after a day closes, pick it here and draw its winner.</p></div>" +
-        (d.waiting.length ? '<p class="admin-notice">' + d.waiting.map(xmasDay).join(", ") + (d.waiting.length === 1 ? " is" : " are") + " closed and waiting to be drawn.</p>" : "") +
+          "<b>" + money(d.followers) + "</b> player" + (d.followers === 1 ? " has" : "s have") + " clicked both follows. Each day is drawn automatically a few minutes after it closes (01:03 CET if nobody had the calendar open at midnight). You can still draw a waiting day by hand, and reroll a winner here.</p></div>" +
+        (d.waiting.length ? '<p class="admin-notice">' + d.waiting.map(xmasDay).join(", ") + (d.waiting.length === 1 ? " is" : " are") + " closed and waiting to be drawn (automatically, or by hand below).</p>" : "") +
         picker +
         '<section class="admin-card wr-admin">' +
           '<div class="wr-admin__head"><div><h2 class="admin-card__title">' + xmasDay(x.day) + " \u00b7 " + esc(x.prize) + ' <span class="pill pill--' + st[1] + '">' + st[0] + "</span>" +

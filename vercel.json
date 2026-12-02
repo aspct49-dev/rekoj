@@ -90,6 +90,10 @@
     {
       "path": "/api/cron/wager-points",
       "schedule": "0 6 * * *"
+    },
+    {
+      "path": "/api/cron/xmas-draw",
+      "schedule": "10 0 * * *"
     }
   ]
 }

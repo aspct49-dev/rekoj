@@ -71,7 +71,7 @@
     earn: {
       pointsPerDollar: 100,
       startsOn: "2026-10-17", // wager before this day (UTC) never earns points
-      watch: { everyMinutes: 5, points: 1, subPoints: 2 }, // no monthly cap (BotRix can't cap)
+      watch: { everyMinutes: 5, points: 5, subPoints: 0 }, // same on Kick and Twitch; subPoints 0 = no subscriber bonus shown
       wager: {
         razed: { per: 10000, points: 250 },
       },

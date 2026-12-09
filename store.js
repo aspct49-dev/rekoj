@@ -76,6 +76,16 @@
 
   /* ---------------- buying ---------------- */
 
+  // Both balances in play: say what comes from where (Kick first, as the server does)
+  function splitNote(me, cost) {
+    var b = me.balances || {};
+    if (!b.twitch || !b.twitch.points) return "";
+    var fromKick = Math.min(b.kick ? Math.max(0, b.kick.points) : 0, cost);
+    if (fromKick === cost) return "";
+    return "<p>" + (fromKick ? R.money(fromKick, 0) + " from Kick and " : "All ") + R.money(cost - fromKick, 0) + " from Twitch.</p>";
+  }
+  var TWITCH = "<a href=\"https://www.twitch.tv/rekoj\" target=\"_blank\" rel=\"noopener\">Twitch</a>";
+
   grid.addEventListener("click", function (e) {
     var btn = e.target.closest("[data-buy]");
     if (!btn || btn.disabled) return;
@@ -91,9 +101,10 @@
         title: short ? "Not enough points" : "Buy " + item.name + "?",
         html: short
           ? "<p>This costs <b>" + R.money(item.cost, 0) + "</b> points and you have <b>" + R.money(balance, 0) + "</b>.</p>" +
-            "<p>Earn Rekoj points by watching <a href=\"https://kick.com/rekoj\" target=\"_blank\" rel=\"noopener\">RekoJ on Kick</a>.</p>"
+            "<p>Earn Rekoj points by watching <a href=\"https://kick.com/rekoj\" target=\"_blank\" rel=\"noopener\">RekoJ on Kick</a>" +
+            (me.twitch ? " or " + TWITCH + "." : me.site && me.site.twitch ? ". Watch on " + TWITCH + " too? <a href=\"/profile#twitch\">Connect it</a> to use those points." : ".") + "</p>"
           : "<p><b>" + R.money(item.cost, 0) + "</b> Rekoj points will be taken from your balance" +
-            (balance !== null ? " (you have " + R.money(balance, 0) + ")" : "") + ".</p>" +
+            (balance !== null ? " (you have " + R.money(balance, 0) + ")" : "") + ".</p>" + splitNote(me, item.cost) +
             "<p>Your order shows on your profile until RekoJ sends it to you.</p>",
         confirm: short ? "OK" : "Buy for " + R.money(item.cost, 0),
         cancel: short ? false : "Cancel",
@@ -164,12 +175,19 @@
     set("[data-earn-rate]", R.money(per, 0) + " points = $1");
     if (E.watch) {
       set("[data-earn-watch-rate]", R.money(E.watch.points, 0) + " point" + (E.watch.points === 1 ? "" : "s") + " every " + E.watch.everyMinutes + " min");
-      set("[data-earn-watch-sub]", "Subscribers earn " + R.money(E.watch.subPoints, 0) + " points");
+      var sub = box.querySelector("[data-earn-watch-sub]");
+      sub.hidden = !(E.watch.subPoints > E.watch.points);
+      sub.textContent = "Subscribers earn " + R.money(E.watch.subPoints, 0) + " points";
       var hour = 60 / E.watch.everyMinutes * E.watch.points;
       set("[data-earn-watch-hour]", R.money(hour, 0) + " points ($" + R.money(hour / per, 2) + ") for every hour you watch");
     }
     var rule = E.wager && E.wager.razed;
     var card = box.querySelector("[data-earn-wager]");
+    // Twitch points count too, once the site can connect accounts
+    R.me().then(function (me) {
+      var li = box.querySelector("[data-earn-twitch]");
+      if (li && me && me.site && me.site.twitch && !me.twitch) li.hidden = false;
+    });
     if (!rule) { card.hidden = true; return; }
     set("[data-earn-wager-rate]", R.money(rule.points, 0) + " points per $" + R.money(rule.per, 0) + " wagered");
     set("[data-earn-wager-value]", "That's $" + R.money(rule.points / per, 2) + " in points for every $" + R.money(rule.per / 1000, 0) + "k");

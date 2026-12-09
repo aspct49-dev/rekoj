@@ -1,5 +1,6 @@
 /*
- * BotRix loyalty points ("Rekoj points") for the Kick channel.
+ * BotRix loyalty points ("Rekoj points"). BotRix keeps a separate balance for
+ * RekoJ's Kick and Twitch channels; `platform` says which ("kick" by default).
  *
  * Reading needs no credentials: the public leaderboard answers "how many
  * points does <viewer> have on this channel":
@@ -49,13 +50,15 @@ async function botrixFetch(url) {
 const cache = new Map();
 
 /** { name, points, watchtime (minutes), level } or null if BotRix doesn't know them yet */
-async function getViewer(name) {
-  const key = String(name || "").toLowerCase();
-  if (!key) return null;
+async function getViewer(name, platform, opts) {
+  platform = platform || "kick";
+  const wanted = String(name || "").toLowerCase();
+  if (!wanted) return null;
+  const key = platform + ":" + wanted;
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < CACHE_MS) return hit.viewer;
+  if (hit && Date.now() - hit.at < CACHE_MS && !(opts && opts.fresh)) return hit.viewer;
   const url = new URL(BASE + "/api/public/leaderboard");
-  url.searchParams.set("platform", "kick");
+  url.searchParams.set("platform", platform);
   url.searchParams.set("user", CHANNEL());
   url.searchParams.set("search", name);
   let rows;
@@ -67,20 +70,21 @@ async function getViewer(name) {
     if (err instanceof BotrixError) throw err;
     throw new BotrixError("Could not reach BotRix.", "unreachable", 502);
   }
-  const row = (Array.isArray(rows) ? rows : []).find((r) => String(r.name || "").toLowerCase() === key) || null;
+  const row = (Array.isArray(rows) ? rows : []).find((r) => String(r.name || "").toLowerCase() === wanted) || null;
   const viewer = row ? { name: row.name, points: Number(row.points) || 0, watchtime: Number(row.watchtime) || 0, level: Number(row.level) || 0 } : null;
   cache.set(key, { at: Date.now(), viewer });
   return viewer;
 }
 
 /** Add (delta > 0) or take (delta < 0) points. Throws BotrixError with a message fit to show. */
-async function adjustPoints(name, delta) {
+async function adjustPoints(name, delta, platform) {
+  platform = platform || "kick";
   const bid = process.env.BOTRIX_BID;
   if (!bid) throw new BotrixError("Points aren't set up yet (BOTRIX_BID).", "bid", 500);
   if (!Number.isInteger(delta) || delta === 0) throw new BotrixError("Change points by a whole number.", "input");
   const url = new URL(BASE + "/api/extension/substractPoints");
   url.searchParams.set("name", name);
-  url.searchParams.set("platform", "kick");
+  url.searchParams.set("platform", platform);
   url.searchParams.set("points", String(-delta)); // BotRix: positive takes, negative adds
   url.searchParams.set("bid", bid);
 
@@ -93,7 +97,7 @@ async function adjustPoints(name, delta) {
     if (err instanceof BotrixError) throw err;
     throw new BotrixError("Could not reach BotRix. Please try again.", "unreachable", 502);
   } finally {
-    cache.delete(String(name).toLowerCase());
+    cache.delete(platform + ":" + String(name).toLowerCase());
   }
 
   let body = null;

@@ -42,6 +42,7 @@ function defaults(table) {
     case "messages": return [];
     case "wagerRaffles": return [];
     case "earnings": return {};
+    case "twitchLinks": return {};
     case "leaderboardArchive": return [];
     case "leaderboardLive": return {};
     case "leaderboardCarry": return {};

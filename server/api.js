@@ -18,6 +18,7 @@
  *   GET  /api/me/activity               your orders, raffle entries, wins and links
  *   POST /api/me/links       {casino, username}   ask to link a casino username
  *   POST /api/me/links/cancel {casino}            withdraw a request still waiting
+ *   GET  /api/auth/twitch/login         connect Twitch (POST /api/me/twitch/disconnect to undo)
  *   GET  /api/me/earnings               wager points this month (pays anything owed first)
  *   GET  /api/leaderboard/archive       past winners: every finished month, both boards (names masked)
  *   GET  /api/xmas                      the Christmas calendar: every day, today's live tickets
@@ -48,7 +49,7 @@
  *                                       POST /api/admin/wager-raffles/reroll {id, n}
  *   GET  /api/admin/earnings            POST /api/admin/earnings/run  pay wager points to everyone owed
  *   GET  /api/admin/users
- *   GET  /api/admin/points?name=        POST /api/admin/points        {name, delta, reason}
+ *   GET  /api/admin/points?name=&platform=   POST /api/admin/points   {name, platform, delta, reason}
  *   GET  /api/admin/xmas?day=           POST /api/admin/xmas  {action: draw|reroll|paid|prize|bonus|visible, day, …}
  *   GET  /api/admin/leaderboards        POST /api/admin/leaderboards  {board, month, action: record|rerecord|remove}
  * Cron (Vercel, daily; Authorization: Bearer CRON_SECRET)
@@ -70,6 +71,8 @@ const { readSession, isAdmin } = require("./session");
 const store = require("./store");
 const botrix = require("./botrix");
 const kick = require("./kick");
+const twitch = require("./twitch");
+const points = require("./points");
 const wager = require("./wager");
 const wagerRaffles = require("./wagerraffles");
 const earnings = require("./earnings");
@@ -279,11 +282,15 @@ async function touchUser(user) {
 async function me(req, res) {
   const user = readSession(req);
   // What the header shows: the XMAS button only while the calendar is open to players
-  const site = { xmas: await xmas.isVisible().catch(() => false) };
+  const site = { xmas: await xmas.isVisible().catch(() => false), twitch: twitch.configured() };
   if (!user) return json(res, 200, { user: null, site });
-  let points = null, pointsError = null;
-  try { points = await botrix.getViewer(user.username); } catch (err) { pointsError = err.message; }
-  return json(res, 200, { user, admin: isAdmin(user), points, pointsError, site });
+  const b = await points.balances(user);
+  return json(res, 200, {
+    user, admin: isAdmin(user), site,
+    points: b.points, pointsError: b.error ? b.error.message : null,
+    balances: { kick: b.kick, twitch: b.twitch },
+    twitch: b.link ? { login: b.link.login, name: b.link.name } : null,
+  });
 }
 
 async function listStore(req, res) {
@@ -322,10 +329,9 @@ async function redeem(req, res) {
     if (it && it.stock !== null && it.stock !== undefined) it.stock += 1;
   }).catch(() => {});
 
+  let split;
   try {
-    const viewer = await botrix.getViewer(user.username);
-    if (viewer && viewer.points < item.cost) fail(400, "Not enough points: you have " + viewer.points.toLocaleString("en-US") + ".");
-    await botrix.adjustPoints(user.username, -item.cost);
+    split = await points.spend(user, item.cost, "Store: " + item.name);
   } catch (err) {
     await restock();
     throw err;
@@ -333,22 +339,19 @@ async function redeem(req, res) {
 
   const order = {
     id: store.newId(), userId: user.id, username: user.username, avatar: user.avatar || null,
-    itemId: item.id, itemName: item.name, itemImage: item.image, tier: item.tier, cost: item.cost,
+    itemId: item.id, itemName: item.name, itemImage: item.image, tier: item.tier, cost: item.cost, split,
     status: "pending", note: "", at: Date.now(), decidedAt: null, handledBy: null, refunded: false,
   };
   try {
     await store.update("redemptions", (list) => { list.unshift(order); });
   } catch (err) {
     // Couldn't record it: give the points back rather than lose them
-    await botrix.adjustPoints(user.username, item.cost).catch((e) => console.error("[store] refund failed:", e.message));
+    await points.undo(user, split, "Store: " + item.name);
     await restock();
     throw err;
   }
-  await logPoints({ by: user.username, name: user.username, delta: -item.cost, reason: "Store: " + item.name });
-
-  let points = null;
-  try { points = await botrix.getViewer(user.username); } catch (e) { /* shown on next refresh */ }
-  return json(res, 200, { order, points });
+  await points.logSpend(user, split, "Store: " + item.name);
+  return json(res, 200, { order });
 }
 
 async function myRaffles(req, res) {
@@ -635,6 +638,7 @@ async function adminOverview(req, res) {
     setup: {
       storage: store.storageKind(),
       kick: !!(process.env.KICK_CLIENT_ID && process.env.KICK_CLIENT_SECRET),
+      twitch: twitch.configured(),
       botrix: !!process.env.BOTRIX_BID,
       channel: botrix.CHANNEL(),
       razed: wager.configured("razed"),
@@ -701,18 +705,12 @@ async function adminOrderDecide(req, res) {
   if (!order) fail(404, "Order not found.");
   if (order.status !== "pending") fail(409, "That order was already handled.");
 
-  // Rejecting gives the points back first; if BotRix refuses, nothing changes
-  if (action === "reject") {
-    await botrix.adjustPoints(order.username, order.cost);
-    await logPoints({ by: admin.username, name: order.username, delta: order.cost, reason: "Refund: " + order.itemName });
-    await store.update("shop", (items) => {
-      const it = items.find((i) => i.id === order.itemId);
-      if (it && it.stock !== null && it.stock !== undefined) it.stock += 1;
-    }).catch(() => {});
-  }
+  // Rejecting gives the points back first; if BotRix refuses, the order stays pending
+  if (action === "reject") await points.refundOrder(order, admin.username);
   const saved = await store.update("redemptions", (list) => {
     const o = list.find((x) => x.id === id);
     if (!o || o.status !== "pending") fail(409, "That order was already handled.");
+    if (action === "fulfil" && points.refundStarted(o)) fail(409, "Some of this order's points were already returned. Reject it to finish the refund.");
     o.status = action === "fulfil" ? "fulfilled" : "rejected";
     o.note = cleanText(note, 200);
     o.decidedAt = Date.now();
@@ -720,6 +718,12 @@ async function adminOrderDecide(req, res) {
     o.refunded = action === "reject";
     return { data: list, value: Object.assign({}, o) };
   });
+  if (action === "reject") {
+    await store.update("shop", (items) => {
+      const it = items.find((i) => i.id === order.itemId);
+      if (it && it.stock !== null && it.stock !== undefined) it.stock += 1;
+    }).catch(() => {});
+  }
   return json(res, 200, { order: saved });
 }
 
@@ -1361,9 +1365,10 @@ async function adminLeaderboardAction(req, res) {
 
 async function adminUsers(req, res) {
   requireAdmin(req);
-  const [users, orders, links] = await Promise.all([store.read("users"), store.read("redemptions"), store.read("links")]);
+  const [users, orders, links, twitchLinks] = await Promise.all([store.read("users"), store.read("redemptions"), store.read("links"), store.read("twitchLinks")]);
   const list = Object.values(users)
     .map((u) => Object.assign({}, u, {
+      twitch: twitchLinks[u.id] ? twitchLinks[u.id].login : null,
       orders: orders.filter((o) => o.userId === u.id).length,
       links: links.filter((l) => l.userId === u.id && l.status === "approved").map((l) => ({ casino: l.casino, username: l.username })),
     }))
@@ -1371,10 +1376,12 @@ async function adminUsers(req, res) {
   return json(res, 200, { users: list });
 }
 
+const cleanPlatform = (v) => (v === "twitch" ? "twitch" : "kick");
+
 async function adminPointsLookup(req, res, url) {
   requireAdmin(req);
   const name = cleanText(url.searchParams.get("name"), 40);
-  const viewer = name ? await botrix.getViewer(name) : null;
+  const viewer = name ? await botrix.getViewer(name, cleanPlatform(url.searchParams.get("platform"))) : null;
   const log = (await store.read("pointsLog")).slice(0, 60);
   return json(res, 200, { viewer, log });
 }
@@ -1384,11 +1391,12 @@ async function adminPointsAdjust(req, res) {
   const body = await readJson(req);
   const name = cleanText(body.name, 40);
   const delta = cleanInt(body.delta, -100000000, 100000000);
-  if (!name) fail(400, "Enter a Kick username.");
+  const platform = cleanPlatform(body.platform);
+  if (!name) fail(400, "Enter a " + (platform === "twitch" ? "Twitch" : "Kick") + " username.");
   if (!delta) fail(400, "Enter how many points to add or take.");
-  await botrix.adjustPoints(name, delta);
-  await logPoints({ by: admin.username, name, delta, reason: cleanText(body.reason, 120) || "Admin adjustment" });
-  return json(res, 200, { viewer: await botrix.getViewer(name).catch(() => null) });
+  await botrix.adjustPoints(name, delta, platform);
+  await logPoints({ by: admin.username, name, platform, delta, reason: cleanText(body.reason, 120) || "Admin adjustment" });
+  return json(res, 200, { viewer: await botrix.getViewer(name, platform).catch(() => null) });
 }
 
 /* ---------------------------------------------------------------- routing */
@@ -1397,6 +1405,9 @@ const ROUTES = {
   "GET /api/auth/kick/login": (req, res, url) => kick.login(req, res, url),
   "GET /api/auth/kick/callback": (req, res, url) => kick.callback(req, res, url),
   "POST /api/auth/logout": kick.logout,
+  "GET /api/auth/twitch/login": (req, res, url) => twitch.login(req, res, url),
+  "GET /api/auth/twitch/callback": (req, res, url) => twitch.callback(req, res, url),
+  "POST /api/me/twitch/disconnect": twitch.disconnect,
   "GET /api/me": me,
   "GET /api/me/activity": activity,
   "POST /api/me/links": requestLink,

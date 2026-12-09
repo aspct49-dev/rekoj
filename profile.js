@@ -1,5 +1,6 @@
 /*
- * Profile: the signed-in viewer's Kick account, Rekoj points (BotRix), linked
+ * Profile: the signed-in viewer's Kick account, Rekoj points (BotRix, on Kick
+ * and Twitch), linked
  * casino usernames (for wager raffles), store orders and raffle entries.
  */
 (function () {
@@ -78,6 +79,33 @@
     return '<li class="link"><span class="link__casino">' + name + "</span>" + pill + '<div class="link__body">' + body + "</div></li>";
   }
 
+  // One balance: how many points and hours it adds, or why it adds none yet
+  function balanceText(v, failed, where) {
+    if (v) return "<b>" + R.money(v.points, 0) + "</b> points · " + hours(v.watchtime) + " hours watched";
+    if (failed) return "Couldn't load these points just now.";
+    return "No points here yet. Watch RekoJ on " + where + " with chat open to start earning.";
+  }
+
+  function pointsSection(me) {
+    var t = me.twitch, b = me.balances || {};
+    if (!t && !(me.site && me.site.twitch)) return "";
+    var row = function (name, pill, body) {
+      return '<li class="link"><span class="link__casino">' + name + "</span>" + pill + '<div class="link__body">' + body + "</div></li>";
+    };
+    var on = '<span class="pill pill--done">Connected</span>';
+    return '<section class="profile-section" id="twitch">' +
+      '<div class="profile-section__head"><h2>Kick &amp; Twitch points</h2></div>' +
+      '<p class="profile-section__intro">' + (t ? "Points from both channels count toward your balance."
+        : "Watch RekoJ on Twitch too? Connect your account and those points join your balance.") + "</p>" +
+      '<ul class="links">' +
+        row("Kick", on, "<small>" + R.esc(me.user.username) + "<br />" + balanceText(b.kick, me.pointsError, "Kick") + "</small>") +
+        (t ? row("Twitch", on, "<small>" + R.esc(t.name) + "<br />" + balanceText(b.twitch, me.pointsError, "Twitch") + "</small>" +
+            '<button class="link__cancel" type="button" data-twitch-disconnect>Disconnect</button>')
+          : row("Twitch", "", "<small>Twitch only tells us your username. Nothing is posted or followed for you.</small>" +
+            '<a class="btn btn--twitch link__btn" href="/api/auth/twitch/login?return=' + encodeURIComponent("/profile#twitch") + '">Connect Twitch</a>')) +
+      "</ul></section>";
+  }
+
   function raffleRow(r) {
     var thumb = C.raffleThumbs[r.thumb] || r.thumb;
     var label = r.state === "open" ? ["Entered", "pending"] : r.state === "drawn" ? (r.won ? ["Won!", "done"] : ["Not this time", "muted"]) : ["Drawing soon", "pending"];
@@ -116,6 +144,8 @@
         ? "Couldn't load your points from BotRix just now. Try again in a minute."
         : "BotRix hasn't seen you on RekoJ's channel yet. Watch a stream with chat open to start earning Rekoj points.") + "</p>") +
 
+      pointsSection(me) +
+
       '<section class="profile-section" id="earnings" hidden>' +
         '<div class="profile-section__head"><h2>Wager points</h2><a class="accent" href="/points-store#earn">How it works →</a></div>' +
         '<div class="earn-progress-list" data-earnings></div>' +
@@ -143,6 +173,20 @@
     root.querySelector("[data-profile-logout]").addEventListener("click", function () {
       R.forgetAccount();
       R.api("/api/auth/logout", {}).finally(function () { location.href = "/"; });
+    });
+    var off = root.querySelector("[data-twitch-disconnect]");
+    if (off) off.addEventListener("click", function () {
+      R.confirm({
+        title: "Disconnect Twitch?",
+        html: "<p>Your Twitch points stay on Twitch, but they won't count here until you connect it again.</p>",
+        confirm: "Disconnect", cancel: "Keep it",
+      }).then(function (ok) {
+        if (!ok) return;
+        return R.api("/api/me/twitch/disconnect", {}).then(function () {
+          R.toast("Twitch disconnected.");
+          return R.refreshPoints();
+        }).then(function (fresh) { return load(fresh, "#twitch"); });
+      }).catch(function (err) { R.toast(R.esc(err.message)); });
     });
     Array.prototype.forEach.call(root.querySelectorAll("[data-link]"), function (f) {
       f.addEventListener("submit", function (e) {
@@ -208,6 +252,12 @@
 
   R.me().then(function (me) {
     if (!me.user) return signedOut();
-    return load(me, location.hash === "#links" ? "#links" : null);
+    var q = new URLSearchParams(location.search);
+    if (q.get("twitch") === "connected") {
+      if (me.twitch) R.toast("Twitch connected: <span class=\"accent\">" + R.esc(me.twitch.name) + "</span>");
+      q.delete("twitch");
+      history.replaceState(null, "", location.pathname + (q.toString() ? "?" + q : "") + location.hash);
+    }
+    return load(me, /^#(links|twitch)$/.test(location.hash) ? location.hash : null);
   });
 })();

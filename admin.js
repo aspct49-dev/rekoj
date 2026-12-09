@@ -272,6 +272,7 @@
         '<div class="admin-grid">' +
           '<section class="admin-card"><h2 class="admin-card__title">Setup</h2><ul class="setups">' +
             check(s.kick, "Kick login", "Players can sign in with Kick.", "Add KICK_CLIENT_ID and KICK_CLIENT_SECRET.") +
+            check(s.twitch, "Connect Twitch", "Players can add their Twitch points.", "Add TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET.") +
             check(s.botrix, "BotRix points", "The store spends points on BotRix channel " + s.channel + ".", "Add BOTRIX_BID.") +
             check(true, "Points Store", s.storeOpen ? "Open: viewers can buy items." :
               "Showing \"Coming soon\"; purchases are switched off. Set storeOpen: true in content.js to open it.", "") +
@@ -323,7 +324,7 @@
         "</div>" +
         (list.length ? '<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Player</th><th>Item</th><th>Points</th><th>Ordered</th><th>Status</th><th></th></tr></thead><tbody>' +
           list.map(function (o) {
-            return "<tr><td>" + player(o.username, o.avatar) + "</td><td>" + esc(o.itemName) + "</td><td>" + money(o.cost) + "</td><td>" + when(o.at) + "</td>" +
+            return "<tr><td>" + player(o.username, o.avatar) + "</td><td>" + esc(o.itemName) + "</td><td>" + money(o.cost) + splitText(o) + "</td><td>" + when(o.at) + "</td>" +
               '<td><span class="pill pill--' + pillClass(o.status) + '">' + statusLabel(o.status) + "</span>" +
                 (o.handledBy ? '<small class="admin-muted"> by ' + esc(o.handledBy) + "</small>" : "") + (o.note ? '<small class="admin-muted"> · ' + esc(o.note) + "</small>" : "") + "</td>" +
               '<td class="admin-actions">' + (o.status === "pending"
@@ -343,6 +344,12 @@
       });
     }).catch(fail);
   };
+
+  // Where an order's points came from, when any came from Twitch
+  function splitText(o) {
+    if (!o.split || !o.split.twitch) return "";
+    return '<br /><small class="admin-muted">' + (o.split.kick ? money(o.split.kick) + " Kick, " : "") + money(o.split.twitch) + " Twitch (" + esc(o.split.twitchLogin) + ")</small>";
+  }
 
   function decide(id, action, all) {
     var o = all.filter(function (x) { return x.id === id; })[0];
@@ -1311,10 +1318,11 @@
 
   /* ---------------- points ---------------- */
 
-  var pointsName = "";
+  var pointsName = "", pointsPlatform = "kick";
+  var PLATFORM = { kick: "Kick", twitch: "Twitch" };
   views.points = function () {
     Promise.all([
-      R.api("/api/admin/points" + (pointsName ? "?name=" + encodeURIComponent(pointsName) : "")),
+      R.api("/api/admin/points" + (pointsName ? "?name=" + encodeURIComponent(pointsName) + "&platform=" + pointsPlatform : "")),
       R.api("/api/admin/earnings").catch(function () { return null; }),
     ]).then(function (both) {
       var d = both[0], earn = both[1];
@@ -1323,18 +1331,19 @@
         (earn ? earnCard(earn) : "") +
         '<div class="admin-grid">' +
           '<section class="admin-card"><h2 class="admin-card__title">Look up a viewer</h2>' +
-            '<form class="inline-form" data-lookup><input name="name" type="text" placeholder="Kick username" value="' + esc(pointsName) + '" required />' +
+            '<form class="inline-form" data-lookup><select name="platform" aria-label="Channel"><option value="kick">Kick</option><option value="twitch"' + (pointsPlatform === "twitch" ? " selected" : "") + '>Twitch</option></select>' +
+            '<input name="name" type="text" placeholder="Username" value="' + esc(pointsName) + '" required />' +
             '<button class="abtn abtn--primary" type="submit">Look up</button></form>' +
             (pointsName ? (v
               ? '<div class="viewer"><b>' + esc(v.name) + '</b><span><img src="/assets/store/coin.webp" alt="" width="18" height="18" />' + money(v.points) + " points</span><small>" +
                 money(Math.round(v.watchtime / 60)) + " hours watched</small></div>" +
                 '<form class="inline-form" data-adjust><input name="delta" type="number" step="1" placeholder="+500 or -500" required />' +
                 '<input name="reason" type="text" placeholder="Reason (optional)" /><button class="abtn abtn--ok" type="submit">Apply</button></form>'
-              : '<p class="admin-muted">BotRix doesn\'t know <b>' + esc(pointsName) + "</b> on this channel yet.</p>") : "") +
+              : '<p class="admin-muted">BotRix doesn\'t know <b>' + esc(pointsName) + "</b> on RekoJ\'s " + PLATFORM[pointsPlatform] + " channel yet.</p>") : "") +
           "</section>" +
           '<section class="admin-card"><h2 class="admin-card__title">Recent changes</h2>' +
             (d.log.length ? '<ul class="mini-list">' + d.log.map(function (l) {
-              return '<li><b class="' + (l.delta > 0 ? "plus" : "minus") + '">' + (l.delta > 0 ? "+" : "") + money(l.delta) + "</b> " + esc(l.name) +
+              return '<li><b class="' + (l.delta > 0 ? "plus" : "minus") + '">' + (l.delta > 0 ? "+" : "") + money(l.delta) + "</b> " + esc(l.name) + (l.platform === "twitch" ? " (Twitch)" : "") +
                 " <small>" + esc(l.reason || "") + " · by " + esc(l.by) + " · " + when(l.at) + "</small></li>";
             }).join("") + "</ul>" : '<p class="admin-muted">No point changes from the site yet.</p>') +
           "</section>" +
@@ -1352,7 +1361,8 @@
       });
       panel.querySelector("[data-lookup]").addEventListener("submit", function (e) {
         e.preventDefault();
-        pointsName = e.target.name.value.trim();
+        pointsName = e.target.elements.name.value.trim();
+        pointsPlatform = e.target.elements.platform.value;
         views.points();
       });
       var adjust = panel.querySelector("[data-adjust]");
@@ -1362,11 +1372,11 @@
         if (!delta) return;
         R.confirm({
           title: (delta > 0 ? "Add " : "Take ") + money(Math.abs(delta)) + " points?",
-          html: "<p>" + (delta > 0 ? "Adds to " : "Takes from ") + "<b>" + esc(v.name) + "</b>'s BotRix balance (now " + money(v.points) + ").</p>",
+          html: "<p>" + (delta > 0 ? "Adds to " : "Takes from ") + "<b>" + esc(v.name) + "</b>'s " + PLATFORM[pointsPlatform] + " balance (now " + money(v.points) + ").</p>",
           confirm: delta > 0 ? "Add points" : "Take points", danger: delta < 0,
         }).then(function (ok) {
           if (!ok) return;
-          return R.api("/api/admin/points", { name: v.name, delta: delta, reason: e.target.reason.value }).then(function () {
+          return R.api("/api/admin/points", { name: v.name, platform: pointsPlatform, delta: delta, reason: e.target.reason.value }).then(function () {
             R.toast("Done."); views.points();
           });
         }).catch(fail);
@@ -1399,14 +1409,14 @@
       panel.innerHTML = d.users.length
         ? '<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Player</th><th>Linked</th><th>First signed in</th><th>Last seen</th><th>Orders</th><th></th></tr></thead><tbody>' +
           d.users.map(function (u) {
-            var linked = (u.links || []).map(function (l) { return esc(CASINO_NAME[l.casino]) + ": <b>" + esc(l.username) + "</b>"; }).join("<br />");
+            var linked = (u.links || []).map(function (l) { return esc(CASINO_NAME[l.casino]) + ": <b>" + esc(l.username) + "</b>"; }).concat(u.twitch ? ["Twitch: <b>" + esc(u.twitch) + "</b>"] : []).join("<br />");
             return "<tr><td>" + player(u.username, u.avatar) + "</td><td>" + (linked || '<span class="admin-muted">—</span>') + "</td><td>" + when(u.createdAt) + "</td><td>" + when(u.lastSeen) + "</td><td>" + money(u.orders) + "</td>" +
               '<td class="admin-actions"><button class="abtn" type="button" data-link-user="' + esc(u.username) + '">Link</button>' +
               '<button class="abtn" type="button" data-points="' + esc(u.username) + '">Points</button></td></tr>';
           }).join("") + "</tbody></table></div>"
         : '<p class="admin-empty">Nobody has signed in yet.</p>';
       panel.querySelectorAll("[data-points]").forEach(function (b) {
-        b.addEventListener("click", function () { pointsName = b.getAttribute("data-points"); show("points"); });
+        b.addEventListener("click", function () { pointsName = b.getAttribute("data-points"); pointsPlatform = "kick"; show("points"); });
       });
       panel.querySelectorAll("[data-link-user]").forEach(function (b) {
         b.addEventListener("click", function () { manualLink({ kick: b.getAttribute("data-link-user") }); });

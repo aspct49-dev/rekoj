@@ -146,14 +146,14 @@
         </nav>
         <h1 class="legal__title">Privacy Policy</h1>
         <p class="legal__lede">What this site handles about you, why, who else is involved, and how to have it removed.</p>
-        <p class="legal__updated">Last updated 1 December 2026</p>
+        <p class="legal__updated">Last updated 8 December 2026</p>
 
         <div class="prose">
         <h2>The short version</h2>
         <p>
           You can browse the leaderboards, raffles and store without telling us anything. If you
           <strong>log in with Kick</strong>, we keep your Kick username and profile picture so the site
-          knows who you are. If you use the Points Store, link a casino username for raffles, or send us a
+          knows who you are. If you choose to <strong>connect Twitch</strong>, we keep your Twitch username too. If you use the Points Store, link a casino username for raffles, or send us a
           message, we keep what that needs. We sell nothing to anybody, and we run no advertising trackers.
         </p>
 
@@ -187,11 +187,20 @@
           email address or anything else on your Kick account.
         </p>
 
+        <h2>If you connect Twitch</h2>
+        <p>
+          Connecting Twitch is optional. It sends you to Twitch to confirm which account is yours; we ask for no
+          permissions on it. We keep your <strong>Twitch user ID, username and display name</strong> and when you
+          connected it, and check now and then whether the username has changed. Disconnecting on your
+          <a href="/profile#twitch">profile</a> deletes them; store orders paid with Twitch points, and the log of
+          point changes, keep the username so the points can be returned.
+        </p>
+
         <h2>Rekoj points and the Points Store</h2>
         <p>
-          Rekoj points are your loyalty points on RekoJ's Kick channel, run by <strong>BotRix</strong>. To show
+          Rekoj points are your loyalty points on RekoJ's Kick and (if you connect it) Twitch channels, run by <strong>BotRix</strong>. To show
           your balance and hours watched, and to take or refund points when you order something, the site
-          sends your Kick username to BotRix. When you order an item we keep the order: what it was, its
+          sends your Kick username (and your Twitch username, if connected) to BotRix. When you order an item we keep the order: what it was, its
           price in points, when you ordered, its status, and any note from an admin about delivering it.
           Admin point adjustments are logged with the username, the amount and the reason.
         </p>
@@ -268,15 +277,17 @@
             signed so it can't be forged, is not readable by page scripts, and lasts 30 days or until you log out.</li>
           <li><strong><code>rekoj_oauth</code></strong> exists only for the few minutes it takes to log in with
             Kick, to protect the sign-in against forgery. It is deleted when sign-in finishes.</li>
+          <li><strong><code>rekoj_twitch</code></strong> does the same for the few minutes it takes to connect Twitch.</li>
           <li><strong>Google Analytics cookies</strong> (named <code>_ga</code> and <code>_ga_…</code>) are set only
             if analytics is configured and you accept it.</li>
         </ul>
-        <p>The first two are needed for logging in to work. The site sets no advertising or social tracking cookies.</p>
+        <p>The first two are needed for logging in to work, and the third for connecting Twitch. The site sets no advertising or social tracking cookies.</p>
 
         <h2>Who else is involved</h2>
         <ul>
           <li><strong>Kick</strong> handles logging in, under its own privacy policy.</li>
-          <li><strong>BotRix</strong> runs the channel points and receives your Kick username when the site checks or changes your points.</li>
+          <li><strong>Twitch</strong> confirms your account if you connect it, under its own privacy policy.</li>
+          <li><strong>BotRix</strong> runs the channel points and receives your Kick username (and Twitch username, if connected) when the site checks or changes your points.</li>
           <li><strong>Razed and Razed.IO</strong> provide the affiliate figures the leaderboards and raffle tickets are built from. We read figures from them; we don't send them anything about you.</li>
           <li><strong>Vercel</strong> hosts the site, and <strong>Neon</strong> hosts the database where accounts, links, orders, raffles and messages are kept.</li>
           <li><strong>Google</strong> serves the fonts and, only if you accept it, analytics.</li>

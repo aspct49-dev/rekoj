@@ -131,6 +131,10 @@ Viewers sign in with **Kick** (OAuth 2.1 with PKCE, scope `user:read`). Their **
 - **Points Store:** buying checks the balance, takes the points through BotRix and records an order. Orders
   are fulfilled by hand: the admin panel lists them, "Mark sent" closes one, "Reject & refund" gives the points
   back and returns the item to stock.
+- **Twitch:** on their profile a player can connect one Twitch account (`server/twitch.js`), so their BotRix points
+  on RekoJ's Twitch channel count too. The site shows one total; a purchase takes Kick points first, then Twitch, and a
+  refund returns each part to where it came from (`server/points.js`). Wager points always go to the Kick balance.
+  The Twitch app must list `https://www.rekoj.org/api/auth/twitch/callback` as a redirect URL.
 - **Wager raffles:** see below.
 - **Profile:** points, hours watched, linked casino accounts, orders with their status, raffle entries and tickets.
 - **Admin panel** (`/admin`, Kick accounts in `ADMIN_KICK_USERNAMES`, default `rekoj,aspect900`): overview and setup
@@ -180,7 +184,7 @@ server.
 
 ### Earning Rekoj points
 Rules are in `content.js` → `earn` (100 points = $1):
-- **Watch & Chat** (1 point every 5 minutes, 2 for subscribers, no monthly cap) is set up **in BotRix** (points per
+- **Watch & Chat** (5 points every 5 minutes on Kick and Twitch, no monthly cap) is set up **in BotRix** (points per
   5 minutes = 1, subscriber bonus = 1); the site only shows those numbers on the store page, so keep `earn.watch`
   in step with BotRix.
 - **Wager on Razed**: every $10,000 wagered under code REKOJ in a calendar month (UTC) pays 250 points, added to
@@ -236,6 +240,7 @@ The pages are plain static files, so nothing needs building.
 |---|---|
 | `RAZED_REFERRAL_KEY`, `RAZEDIO_API_KEY` | Leaderboards (see above) |
 | `KICK_CLIENT_ID`, `KICK_CLIENT_SECRET` | From the Kick developer app |
+| `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET` | Optional, from the Twitch app (dev.twitch.tv/console); turns on Connect Twitch |
 | `SESSION_SECRET` | Long random string; changing it signs everyone out |
 | `BOTRIX_BID` | BotRix bid token. Anyone holding it can change points, so keep it secret |
 | `DATABASE_URL` | Set by the Neon integration (leave its prefix as `DATABASE`); `POSTGRES_URL` is accepted too |
